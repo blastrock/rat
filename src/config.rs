@@ -157,7 +157,8 @@ impl Settings {
         Ok(())
     }
 
-    /// A `key = value` listing of the current settings, one per line.
+    /// A `key = value` listing of the current settings, one per line, with
+    /// inline documentation showing accepted values.
     pub fn describe(&self) -> String {
         let bases = self
             .output_bases
@@ -165,22 +166,25 @@ impl Settings {
             .map(u32::to_string)
             .collect::<Vec<_>>()
             .join(",");
+        // Convert Display-only types to String so {:<N} width padding applies.
+        let notation = self.notation.to_string();
+        let fractions = self.fractions.to_string();
         format!(
-            "input_base   = {}\n\
-             output_bases = {}\n\
-             prefix       = {}\n\
-             decimals     = {}\n\
-             notation     = {}\n\
-             trim_zeros   = {}\n\
-             fractions    = {}\n\
-             precision    = {}",
+            "input_base   = {:<12}  # base for numeric literals (2–36)\n\
+             output_bases = {:<12}  # result bases, comma-separated (2–36)\n\
+             prefix       = {:<12}  # 0x/0o/0b prefix on non-decimal output (true/false)\n\
+             decimals     = {:<12}  # fractional digits in decimal output (integer ≥ 0)\n\
+             notation     = {:<12}  # decimal layout (classic/scientific)\n\
+             trim_zeros   = {:<12}  # drop trailing zeros (true/false)\n\
+             fractions    = {:<12}  # show fractions (auto/always/never)\n\
+             precision    = {:<12}  # irrational working precision in bits (integer ≥ 8)",
             self.input_base,
             bases,
             self.prefix,
             self.decimals,
-            self.notation,
+            notation,
             self.trim_zeros,
-            self.fractions,
+            fractions,
             self.precision,
         )
     }
