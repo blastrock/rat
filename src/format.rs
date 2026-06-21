@@ -46,7 +46,13 @@ fn render_in_base(n: &Number, base: u32, settings: &Settings) -> String {
     } else if base == 10 && settings.notation == Notation::Scientific {
         format_scientific(r, settings.decimals, settings.trim_zeros)
     } else {
-        format_classic(r, base, settings.decimals, settings.trim_zeros, settings.prefix)
+        format_classic(
+            r,
+            base,
+            settings.decimals,
+            settings.trim_zeros,
+            settings.prefix,
+        )
     }
 }
 
@@ -76,13 +82,7 @@ fn format_fraction(r: &BigRational, base: u32, prefix: bool) -> String {
 }
 
 /// Render a rational in positional notation with `places` fractional digits.
-fn format_classic(
-    r: &BigRational,
-    base: u32,
-    places: usize,
-    trim: bool,
-    prefix: bool,
-) -> String {
+fn format_classic(r: &BigRational, base: u32, places: usize, trim: bool, prefix: bool) -> String {
     let negative = r.is_negative();
     let num = r.numer().magnitude().clone();
     let den = r.denom().magnitude().clone();

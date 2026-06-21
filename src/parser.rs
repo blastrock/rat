@@ -141,8 +141,14 @@ impl Parser {
                     Ok(Expr::Var(name))
                 }
             }
-            TokenKind::Minus => Ok(Expr::Unary(UnOp::Neg, Box::new(self.parse_expr(PREFIX_BP)?))),
-            TokenKind::Tilde => Ok(Expr::Unary(UnOp::Not, Box::new(self.parse_expr(PREFIX_BP)?))),
+            TokenKind::Minus => Ok(Expr::Unary(
+                UnOp::Neg,
+                Box::new(self.parse_expr(PREFIX_BP)?),
+            )),
+            TokenKind::Tilde => Ok(Expr::Unary(
+                UnOp::Not,
+                Box::new(self.parse_expr(PREFIX_BP)?),
+            )),
             // Unary plus is a no-op; just return the operand.
             TokenKind::Plus => self.parse_expr(PREFIX_BP),
             TokenKind::LParen => {
@@ -254,7 +260,10 @@ mod tests {
 
     #[test]
     fn precedence_mul_over_add() {
-        assert_eq!(p("1+2*3"), bin(BinOp::Add, n(1), bin(BinOp::Mul, n(2), n(3))));
+        assert_eq!(
+            p("1+2*3"),
+            bin(BinOp::Add, n(1), bin(BinOp::Mul, n(2), n(3)))
+        );
     }
 
     #[test]
@@ -284,13 +293,19 @@ mod tests {
 
     #[test]
     fn parentheses_override_precedence() {
-        assert_eq!(p("(1+2)*3"), bin(BinOp::Mul, bin(BinOp::Add, n(1), n(2)), n(3)));
+        assert_eq!(
+            p("(1+2)*3"),
+            bin(BinOp::Mul, bin(BinOp::Add, n(1), n(2)), n(3))
+        );
     }
 
     #[test]
     fn bitwise_precedence() {
         // | looser than &, so: 1 | (2 & 3)
-        assert_eq!(p("1|2&3"), bin(BinOp::Or, n(1), bin(BinOp::And, n(2), n(3))));
+        assert_eq!(
+            p("1|2&3"),
+            bin(BinOp::Or, n(1), bin(BinOp::And, n(2), n(3)))
+        );
     }
 
     #[test]
@@ -312,7 +327,10 @@ mod tests {
 
     #[test]
     fn function_calls() {
-        assert_eq!(p("sin(x)"), Expr::Call("sin".into(), vec![Expr::Var("x".into())]));
+        assert_eq!(
+            p("sin(x)"),
+            Expr::Call("sin".into(), vec![Expr::Var("x".into())])
+        );
         assert_eq!(
             p("log(x, 2)"),
             Expr::Call("log".into(), vec![Expr::Var("x".into()), n(2)])

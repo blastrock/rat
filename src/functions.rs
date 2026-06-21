@@ -48,7 +48,9 @@ pub fn constant(name: &str, prec: usize, cc: &mut Consts) -> Option<Number> {
     let bf = match name {
         "pi" => cc.pi(prec, ROUND),
         "e" => cc.e(prec, ROUND),
-        "tau" => cc.pi(prec, ROUND).mul(&BigFloat::from_word(2, prec), prec, ROUND),
+        "tau" => cc
+            .pi(prec, ROUND)
+            .mul(&BigFloat::from_word(2, prec), prec, ROUND),
         "phi" => {
             // (1 + sqrt(5)) / 2
             let five = BigFloat::from_word(5, prec);
@@ -158,11 +160,7 @@ fn map_rational(
     Ok(like(x, f(x.rational())))
 }
 
-fn int_binary(
-    name: &str,
-    args: &[Number],
-    f: impl Fn(BigInt, BigInt) -> BigInt,
-) -> Result<Number> {
+fn int_binary(name: &str, args: &[Number], f: impl Fn(BigInt, BigInt) -> BigInt) -> Result<Number> {
     let (x, y) = binary(name, args)?;
     let a = x.require_integer(name)?;
     let b = y.require_integer(name)?;
@@ -173,7 +171,9 @@ fn factorial(args: &[Number]) -> Result<Number> {
     let x = unary("fact", args)?;
     let n = x.require_integer("fact")?;
     if n.is_negative() {
-        return Err(Error::Math("fact() is undefined for negative numbers".into()));
+        return Err(Error::Math(
+            "fact() is undefined for negative numbers".into(),
+        ));
     }
     // Guard against an unbounded computation from a huge argument.
     let n = n
@@ -300,7 +300,10 @@ mod tests {
 
         let frac = Number::Exact(BigRational::new(BigInt::from(4), BigInt::from(9)));
         let s = call("sqrt", &[frac], 64, &mut cc).unwrap();
-        assert_eq!(s, Number::Exact(BigRational::new(BigInt::from(2), BigInt::from(3))));
+        assert_eq!(
+            s,
+            Number::Exact(BigRational::new(BigInt::from(2), BigInt::from(3)))
+        );
 
         let c = call("cbrt", &[int(-27)], 64, &mut cc).unwrap();
         assert_eq!(c, int(-3));
@@ -322,20 +325,50 @@ mod tests {
         approx_eq(&call("exp", &[int(0)], 128, &mut cc).unwrap(), 1.0);
         approx_eq(&call("ln", &[int(1)], 128, &mut cc).unwrap(), 0.0);
         approx_eq(&call("log2", &[int(8)], 128, &mut cc).unwrap(), 3.0);
-        approx_eq(&call("log", &[int(100), int(10)], 128, &mut cc).unwrap(), 2.0);
+        approx_eq(
+            &call("log", &[int(100), int(10)], 128, &mut cc).unwrap(),
+            2.0,
+        );
         // A non-integer logarithm result, to exercise the general path.
-        approx_eq(&call("log", &[int(50), int(10)], 128, &mut cc).unwrap(), 50f64.log10());
+        approx_eq(
+            &call("log", &[int(50), int(10)], 128, &mut cc).unwrap(),
+            50f64.log10(),
+        );
     }
 
     #[test]
     fn exact_helpers() {
         let mut cc = consts();
-        assert_eq!(call("floor", &[Number::Exact(BigRational::new(BigInt::from(7), BigInt::from(2)))], 64, &mut cc).unwrap(), int(3));
-        assert_eq!(call("gcd", &[int(12), int(18)], 64, &mut cc).unwrap(), int(6));
-        assert_eq!(call("lcm", &[int(4), int(6)], 64, &mut cc).unwrap(), int(12));
+        assert_eq!(
+            call(
+                "floor",
+                &[Number::Exact(BigRational::new(
+                    BigInt::from(7),
+                    BigInt::from(2)
+                ))],
+                64,
+                &mut cc
+            )
+            .unwrap(),
+            int(3)
+        );
+        assert_eq!(
+            call("gcd", &[int(12), int(18)], 64, &mut cc).unwrap(),
+            int(6)
+        );
+        assert_eq!(
+            call("lcm", &[int(4), int(6)], 64, &mut cc).unwrap(),
+            int(12)
+        );
         assert_eq!(call("fact", &[int(5)], 64, &mut cc).unwrap(), int(120));
-        assert_eq!(call("max", &[int(3), int(7), int(1)], 64, &mut cc).unwrap(), int(7));
-        assert_eq!(call("min", &[int(3), int(7), int(1)], 64, &mut cc).unwrap(), int(1));
+        assert_eq!(
+            call("max", &[int(3), int(7), int(1)], 64, &mut cc).unwrap(),
+            int(7)
+        );
+        assert_eq!(
+            call("min", &[int(3), int(7), int(1)], 64, &mut cc).unwrap(),
+            int(1)
+        );
     }
 
     #[test]
@@ -343,17 +376,35 @@ mod tests {
         let mut cc = consts();
         approx_eq(&constant("pi", 128, &mut cc).unwrap(), std::f64::consts::PI);
         approx_eq(&constant("e", 128, &mut cc).unwrap(), std::f64::consts::E);
-        approx_eq(&constant("tau", 128, &mut cc).unwrap(), std::f64::consts::TAU);
-        approx_eq(&constant("phi", 128, &mut cc).unwrap(), 1.618_033_988_749_895);
+        approx_eq(
+            &constant("tau", 128, &mut cc).unwrap(),
+            std::f64::consts::TAU,
+        );
+        approx_eq(
+            &constant("phi", 128, &mut cc).unwrap(),
+            1.618_033_988_749_895,
+        );
         assert!(!constant("pi", 128, &mut cc).unwrap().is_exact());
     }
 
     #[test]
     fn errors() {
         let mut cc = consts();
-        assert!(matches!(call("sqrt", &[int(-1)], 64, &mut cc), Err(Error::Math(_))));
-        assert!(matches!(call("nope", &[int(1)], 64, &mut cc), Err(Error::UnknownFunction(_))));
-        assert!(matches!(call("sin", &[int(1), int(2)], 64, &mut cc), Err(Error::Arity { .. })));
-        assert!(matches!(call("fact", &[int(-1)], 64, &mut cc), Err(Error::Math(_))));
+        assert!(matches!(
+            call("sqrt", &[int(-1)], 64, &mut cc),
+            Err(Error::Math(_))
+        ));
+        assert!(matches!(
+            call("nope", &[int(1)], 64, &mut cc),
+            Err(Error::UnknownFunction(_))
+        ));
+        assert!(matches!(
+            call("sin", &[int(1), int(2)], 64, &mut cc),
+            Err(Error::Arity { .. })
+        ));
+        assert!(matches!(
+            call("fact", &[int(-1)], 64, &mut cc),
+            Err(Error::Math(_))
+        ));
     }
 }

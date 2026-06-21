@@ -159,7 +159,10 @@ impl<'a> Lexer<'a> {
                 break;
             }
         }
-        let s: String = self.chars[start..self.pos].iter().map(|&(_, c)| c).collect();
+        let s: String = self.chars[start..self.pos]
+            .iter()
+            .map(|&(_, c)| c)
+            .collect();
         TokenKind::Ident(s)
     }
 
@@ -237,7 +240,11 @@ impl<'a> Lexer<'a> {
                 break;
             }
         }
-        if digits.is_empty() { None } else { Some(digits) }
+        if digits.is_empty() {
+            None
+        } else {
+            Some(digits)
+        }
     }
 
     fn lex_radix_int(&mut self, radix: u32) -> TokenKind {

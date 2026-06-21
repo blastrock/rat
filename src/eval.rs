@@ -261,8 +261,14 @@ mod tests {
     fn runtime_errors() {
         let mut c = ctx();
         assert!(matches!(run(&mut c, "1 / 0"), Err(Error::Math(_))));
-        assert!(matches!(run(&mut c, "missing"), Err(Error::UnknownVariable(_))));
-        assert!(matches!(run(&mut c, "nope(1)"), Err(Error::UnknownFunction(_))));
+        assert!(matches!(
+            run(&mut c, "missing"),
+            Err(Error::UnknownVariable(_))
+        ));
+        assert!(matches!(
+            run(&mut c, "nope(1)"),
+            Err(Error::UnknownFunction(_))
+        ));
         assert!(matches!(run(&mut c, "1.5 & 2"), Err(Error::Type(_))));
         assert!(matches!(run(&mut c, "_ = 3"), Err(Error::Type(_))));
     }

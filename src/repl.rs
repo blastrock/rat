@@ -70,7 +70,12 @@ pub enum LineResult {
 /// * `color` enables ANSI colouring of the output.
 /// * `interactive` enables the caret pointing at syntax-error positions (which
 ///   only lines up under the `> ` prompt).
-pub fn handle_line(session: &mut Session, line: &str, color: bool, interactive: bool) -> LineResult {
+pub fn handle_line(
+    session: &mut Session,
+    line: &str,
+    color: bool,
+    interactive: bool,
+) -> LineResult {
     let trimmed = line.trim();
     if trimmed.is_empty() {
         return LineResult::Continue;
@@ -178,7 +183,10 @@ fn print_vars(session: &Session) {
         return;
     }
     for (name, value) in vars {
-        println!("{name} = {}", format::format_number(value, &session.settings));
+        println!(
+            "{name} = {}",
+            format::format_number(value, &session.settings)
+        );
     }
 }
 
@@ -191,9 +199,7 @@ fn print_config(session: &Session) {
 
 /// Print an error, optionally with a caret pointing at a syntax-error position.
 fn report_error(error: &Error, color: bool, interactive: bool) {
-    if interactive
-        && let Error::Syntax { pos, .. } = error
-    {
+    if interactive && let Error::Syntax { pos, .. } = error {
         // Align the caret under the offending char, past the "> " prompt.
         let pad = " ".repeat(2 + pos);
         let caret = if color {
@@ -215,7 +221,10 @@ fn report_message(message: &str, color: bool) {
 }
 
 /// Run the interactive read-eval-print loop until EOF or `/quit`.
-pub fn run_interactive(shared: Rc<RefCell<Session>>, history: Option<PathBuf>) -> anyhow::Result<()> {
+pub fn run_interactive(
+    shared: Rc<RefCell<Session>>,
+    history: Option<PathBuf>,
+) -> anyhow::Result<()> {
     let mut editor: Editor<RatHelper, DefaultHistory> = Editor::new()?;
     editor.set_helper(Some(RatHelper {
         session: Rc::clone(&shared),
@@ -369,15 +378,27 @@ mod tests {
     #[test]
     fn evaluation_persists_variables() {
         let mut s = session();
-        assert_eq!(handle_line(&mut s, "a = 6", false, false), LineResult::Continue);
-        assert_eq!(handle_line(&mut s, "a * 7", false, false), LineResult::Continue);
+        assert_eq!(
+            handle_line(&mut s, "a = 6", false, false),
+            LineResult::Continue
+        );
+        assert_eq!(
+            handle_line(&mut s, "a * 7", false, false),
+            LineResult::Continue
+        );
     }
 
     #[test]
     fn errors_report_failed() {
         let mut s = session();
         assert_eq!(handle_line(&mut s, "1 +", false, false), LineResult::Failed);
-        assert_eq!(handle_line(&mut s, "/bogus", false, false), LineResult::Failed);
-        assert_eq!(handle_line(&mut s, "/set nope 1", false, false), LineResult::Failed);
+        assert_eq!(
+            handle_line(&mut s, "/bogus", false, false),
+            LineResult::Failed
+        );
+        assert_eq!(
+            handle_line(&mut s, "/set nope 1", false, false),
+            LineResult::Failed
+        );
     }
 }

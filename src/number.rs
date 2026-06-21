@@ -285,7 +285,11 @@ fn shift_amount(n: &Number, op: &str) -> Result<usize> {
 fn bigint_to_bigfloat(i: &BigInt, prec: usize, cc: &mut Consts) -> BigFloat {
     let magnitude = i.magnitude().to_string();
     let bf = BigFloat::parse(&magnitude, Radix::Dec, prec, ROUND, cc);
-    if i.sign() == IntSign::Minus { bf.neg() } else { bf }
+    if i.sign() == IntSign::Minus {
+        bf.neg()
+    } else {
+        bf
+    }
 }
 
 #[cfg(test)]
@@ -360,7 +364,10 @@ mod tests {
         // 3/8 = 0.375 is exactly representable in binary.
         let mut cc = Consts::new().unwrap();
         let bf = ex(3, 8).to_bigfloat(64, &mut cc);
-        assert_eq!(Number::from_bigfloat(&bf).unwrap().rational(), &ex(3, 8).into_rational());
+        assert_eq!(
+            Number::from_bigfloat(&bf).unwrap().rational(),
+            &ex(3, 8).into_rational()
+        );
     }
 
     #[test]

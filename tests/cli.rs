@@ -81,8 +81,14 @@ fn output_base_flags() {
 
 #[test]
 fn decimal_and_scientific_flags() {
-    assert_eq!(eval(&["--fractions", "never", "--decimals", "4", "2/3"]), "0.6667");
-    assert_eq!(eval(&["--fractions", "never", "--decimals", "3", "1/8"]), "0.125");
+    assert_eq!(
+        eval(&["--fractions", "never", "--decimals", "4", "2/3"]),
+        "0.6667"
+    );
+    assert_eq!(
+        eval(&["--fractions", "never", "--decimals", "3", "1/8"]),
+        "0.125"
+    );
     assert_eq!(
         eval(&[
             "--fractions",
