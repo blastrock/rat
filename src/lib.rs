@@ -18,7 +18,11 @@
 //! result that depends on them. See [`number`] for the details.
 
 pub mod ast;
+pub mod config;
 pub mod error;
+pub mod eval;
+pub mod format;
+pub mod functions;
 pub mod lexer;
 pub mod number;
 pub mod parser;
