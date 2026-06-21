@@ -228,6 +228,7 @@ pub fn run_interactive(
     let mut editor: Editor<RatHelper, DefaultHistory> = Editor::new()?;
     editor.set_helper(Some(RatHelper {
         session: Rc::clone(&shared),
+        preview: RefCell::new(PreviewState::default()),
     }));
     if let Some(path) = &history {
         let _ = editor.load_history(path);
@@ -267,6 +268,91 @@ pub fn run_interactive(
 /// rustyline helper providing highlighting, the live preview, and validation.
 struct RatHelper {
     session: Rc<RefCell<Session>>,
+    /// Carry state for the live preview (see [`PreviewState`]).
+    preview: RefCell<PreviewState>,
+}
+
+/// State remembered between `hint` calls so a preview can survive while the
+/// user keeps appending characters that don't yet parse.
+///
+/// The preview is recomputed on every edit. When the new line fails to parse we
+/// keep showing the previous result, but only if the edit was a pure append at
+/// the end of the line — any cursor move (flagged via [`Highlighter::highlight_char`]
+/// with [`CmdKind::MoveCursor`]) or mid-line edit drops it, so the UI never
+/// shows a result next to an expression it no longer reflects.
+#[derive(Default)]
+struct PreviewState {
+    /// The line text seen at the previous `hint` call.
+    line: String,
+    /// The preview currently displayed (fresh or carried over), if any.
+    preview: Option<String>,
+    /// Set when the cursor moved since the last `hint`, to drop a stale preview.
+    cursor_moved: bool,
+}
+
+impl RatHelper {
+    /// Compute the preview to display after the cursor, updating the carry state.
+    ///
+    /// Returns `Some` with the `  = …` text when there is something to show:
+    /// either a freshly evaluated result, or — when the current line no longer
+    /// parses — the previous result, kept alive only while the user is appending
+    /// at the end of the line.
+    fn preview_text(&self, line: &str, pos: usize) -> Option<String> {
+        let mut state = self.preview.borrow_mut();
+        let prev_line = std::mem::take(&mut state.line);
+        let prev_preview = state.preview.take();
+        let cursor_moved = std::mem::replace(&mut state.cursor_moved, false);
+        state.line = line.to_string();
+
+        // The preview only shows with the cursor at the end of a non-empty,
+        // non-command line. Anything else clears it (no stale carry survives a
+        // move into the middle of the line).
+        let trimmed = line.trim_start();
+        if pos != line.len() || trimmed.is_empty() || trimmed.starts_with('/') {
+            return None;
+        }
+
+        let session = self.session.borrow();
+        let base = session.settings.input_base;
+        // Auto-close any still-open '(' so a half-typed "sin(0.5" previews as
+        // "sin(0.5)". preview_str does not mutate state, so the live preview is
+        // side-effect free even for lines containing assignments.
+        let balanced = close_open_parens(line);
+        match session.ctx.preview_str(&balanced, base) {
+            Ok(value) => {
+                let text = format!("  = {}", format::format_number(&value, &session.settings));
+                state.preview = Some(text.clone());
+                Some(text)
+            }
+            // The line doesn't parse yet. Keep the previous result only if this
+            // edit appended to the end of the previous line and the cursor has
+            // not moved since — i.e. the user is still typing the last token.
+            Err(_) => {
+                let appending = !cursor_moved
+                    && prev_preview.is_some()
+                    && line.len() > prev_line.len()
+                    && line.starts_with(&prev_line);
+                state.preview = if appending { prev_preview } else { None };
+                state.preview.clone()
+            }
+        }
+    }
+}
+
+/// Balance an expression for previewing by appending the closing parens needed
+/// to match any still-open `(`. An unmatched `)` is a genuine error, not
+/// something to paper over, so it is left as-is.
+fn close_open_parens(line: &str) -> String {
+    let open = line.chars().fold(0i32, |depth, c| match c {
+        '(' => depth + 1,
+        ')' => (depth - 1).max(0),
+        _ => depth,
+    });
+    if open > 0 {
+        format!("{line}{}", ")".repeat(open as usize))
+    } else {
+        line.to_string()
+    }
 }
 
 /// The inline `= result` preview shown after the cursor.
@@ -293,7 +379,12 @@ impl Highlighter for RatHelper {
         std::borrow::Cow::Owned(highlight::dim(hint))
     }
 
-    fn highlight_char(&self, _line: &str, _pos: usize, _kind: CmdKind) -> bool {
+    fn highlight_char(&self, _line: &str, _pos: usize, kind: CmdKind) -> bool {
+        // A cursor move drops any stale preview: rustyline hides it during the
+        // move, and this flag stops the next edit from resurrecting it.
+        if kind == CmdKind::MoveCursor {
+            self.preview.borrow_mut().cursor_moved = true;
+        }
         true // Always re-render; our colouring depends on the whole line.
     }
 }
@@ -302,21 +393,8 @@ impl Hinter for RatHelper {
     type Hint = PreviewHint;
 
     fn hint(&self, line: &str, pos: usize, _ctx: &RlContext<'_>) -> Option<PreviewHint> {
-        // Only preview a complete line, with the cursor at the end, that is not
-        // a meta command.
-        let trimmed = line.trim_start();
-        if pos != line.len() || trimmed.is_empty() || trimmed.starts_with('/') {
-            return None;
-        }
-        let session = self.session.borrow();
-        // preview_str does not mutate state, so the live preview is side-effect
-        // free even for lines containing assignments.
-        match session.ctx.preview_str(line, session.settings.input_base) {
-            Ok(value) => Some(PreviewHint {
-                text: format!("  = {}", format::format_number(&value, &session.settings)),
-            }),
-            Err(_) => None,
-        }
+        self.preview_text(line, pos)
+            .map(|text| PreviewHint { text })
     }
 }
 
@@ -386,6 +464,76 @@ mod tests {
             handle_line(&mut s, "a * 7", false, false),
             LineResult::Continue
         );
+    }
+
+    fn helper() -> RatHelper {
+        RatHelper {
+            session: Rc::new(RefCell::new(session())),
+            preview: RefCell::new(PreviewState::default()),
+        }
+    }
+
+    #[test]
+    fn close_open_parens_balances_only_open() {
+        assert_eq!(close_open_parens("2*(3+4"), "2*(3+4)");
+        assert_eq!(close_open_parens("sin(0.5"), "sin(0.5)");
+        assert_eq!(close_open_parens("(1+(2"), "(1+(2))");
+        // Already balanced or an unmatched ')' is left untouched.
+        assert_eq!(close_open_parens("1+2"), "1+2");
+        assert_eq!(close_open_parens("1)+2"), "1)+2");
+    }
+
+    #[test]
+    fn preview_shows_fresh_result() {
+        let h = helper();
+        assert_eq!(h.preview_text("1+2", 3).as_deref(), Some("  = 3"));
+    }
+
+    #[test]
+    fn preview_autocloses_parens() {
+        let h = helper();
+        assert_eq!(h.preview_text("2*(3+4", 6).as_deref(), Some("  = 14"));
+    }
+
+    #[test]
+    fn preview_hidden_off_end_empty_or_command() {
+        let h = helper();
+        assert_eq!(h.preview_text("1+2", 1), None); // cursor in the middle
+        assert_eq!(h.preview_text("   ", 3), None); // blank
+        assert_eq!(h.preview_text("/help", 5), None); // meta command
+    }
+
+    #[test]
+    fn preview_kept_while_appending_incomplete() {
+        let h = helper();
+        // A valid line establishes the preview...
+        assert_eq!(h.preview_text("1 ", 2).as_deref(), Some("  = 1"));
+        // ...which is kept as the user appends an operator that doesn't parse...
+        assert_eq!(h.preview_text("1 +", 3).as_deref(), Some("  = 1"));
+        // ...and stays through further appends.
+        assert_eq!(h.preview_text("1 + ", 4).as_deref(), Some("  = 1"));
+        // Completing the expression refreshes it.
+        assert_eq!(h.preview_text("1 + 2", 5).as_deref(), Some("  = 3"));
+    }
+
+    #[test]
+    fn preview_dropped_when_cursor_moves() {
+        let h = helper();
+        h.preview_text("1 ", 2);
+        h.preview_text("1 +", 3); // stale "= 1" carried
+        // A cursor move flags the carry as stale; the next append must not
+        // resurrect it.
+        h.highlight_char("1 +", 1, CmdKind::MoveCursor);
+        assert_eq!(h.preview_text("1 + ", 4), None);
+    }
+
+    #[test]
+    fn preview_dropped_on_non_append_edit() {
+        let h = helper();
+        h.preview_text("1 ", 2);
+        // Replacing the line with an unrelated incomplete one (not an append of
+        // the previous text) drops the preview.
+        assert_eq!(h.preview_text("9 *", 3), None);
     }
 
     #[test]
