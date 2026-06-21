@@ -209,12 +209,12 @@ impl<'a> Lexer<'a> {
 
     fn lex_number(&mut self, first: char) -> TokenKind {
         // Radix-prefixed integers: 0x / 0b / 0o.
-        if first == '0' {
-            if let Some(radix) = self.peek_next().and_then(prefix_radix) {
-                self.bump(); // '0'
-                self.bump(); // prefix letter
-                return self.lex_radix_int(radix);
-            }
+        if first == '0'
+            && let Some(radix) = self.peek_next().and_then(prefix_radix)
+        {
+            self.bump(); // '0'
+            self.bump(); // prefix letter
+            return self.lex_radix_int(radix);
         }
         if self.input_base == 10 {
             self.lex_decimal()
@@ -230,7 +230,7 @@ impl<'a> Lexer<'a> {
         while let Some(c) = self.peek() {
             if c == '_' {
                 self.bump();
-            } else if c.to_digit(radix).is_some() {
+            } else if c.is_digit(radix) {
                 digits.push(c);
                 self.bump();
             } else {

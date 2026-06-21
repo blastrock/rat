@@ -164,12 +164,11 @@ impl Context {
     /// `base ** exp`. An integer exponent within [`EXACT_EXP_LIMIT`] is computed
     /// exactly; otherwise we fall back to `exp·ln(base)` via the float kernel.
     fn eval_pow(&self, base: Number, exp: Number) -> Result<Number> {
-        if exp.is_integer() {
-            if let Some(n) = exp.rational().to_integer().to_i32() {
-                if n.abs() <= EXACT_EXP_LIMIT {
-                    return base.powi(n);
-                }
-            }
+        if exp.is_integer()
+            && let Some(n) = exp.rational().to_integer().to_i32()
+            && n.abs() <= EXACT_EXP_LIMIT
+        {
+            return base.powi(n);
         }
         let mut cc = self.consts.borrow_mut();
         let base_bf = base.to_bigfloat(self.precision, &mut cc);

@@ -26,6 +26,30 @@ const BRACKETS: [&str; 4] = [
     "\x1b[38;5;201m", // pink
 ];
 
+/// Wrap `text` in the dim/faint style, used for the inline result preview.
+pub fn dim(text: &str) -> String {
+    format!("\x1b[2m{text}{RESET}")
+}
+
+/// Wrap `text` in the error colour.
+pub fn red(text: &str) -> String {
+    format!("{ERROR}{text}{RESET}")
+}
+
+/// Lightly colour a formatted result: only the fraction slash is treated as an
+/// operator; digits, signs, prefixes and exponents stay plain.
+pub fn highlight_result(result: &str) -> String {
+    let mut out = String::with_capacity(result.len() + 8);
+    for ch in result.chars() {
+        if ch == '/' {
+            paint_into(&mut out, OPERATOR, "/");
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
 /// Return `input` with ANSI colour codes inserted. The visible characters are
 /// preserved exactly, including original spacing.
 pub fn highlight(input: &str, input_base: u32) -> String {

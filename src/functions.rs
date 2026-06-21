@@ -209,22 +209,22 @@ fn sqrt(x: &Number, prec: usize, cc: &mut Consts) -> Result<Number> {
         return Err(Error::Math("square root of a negative number".into()));
     }
     // Stay exact for perfect squares of exact operands.
-    if let Number::Exact(r) = x {
-        if let Some(root) = perfect_root(r, 2) {
-            return Ok(Number::Exact(root));
-        }
+    if let Number::Exact(r) = x
+        && let Some(root) = perfect_root(r, 2)
+    {
+        return Ok(Number::Exact(root));
     }
     let bf = x.to_bigfloat(prec, cc).sqrt(prec, ROUND);
     Number::from_bigfloat(&bf)
 }
 
 fn cbrt(x: &Number, prec: usize, cc: &mut Consts) -> Result<Number> {
-    if let Number::Exact(r) = x {
-        // Cube root is defined for negatives; work on the magnitude.
-        if let Some(root) = perfect_root(&r.abs(), 3) {
-            let signed = if r.is_negative() { -root } else { root };
-            return Ok(Number::Exact(signed));
-        }
+    // Cube root is defined for negatives; work on the magnitude.
+    if let Number::Exact(r) = x
+        && let Some(root) = perfect_root(&r.abs(), 3)
+    {
+        let signed = if r.is_negative() { -root } else { root };
+        return Ok(Number::Exact(signed));
     }
     let bf = x.to_bigfloat(prec, cc).cbrt(prec, ROUND);
     Number::from_bigfloat(&bf)
