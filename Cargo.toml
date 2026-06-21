@@ -1,0 +1,19 @@
+[package]
+name = "rat"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.102"
+astro-float = "0.9.5"
+clap = { version = "4.6.1", features = ["derive"] }
+directories = "6.0.0"
+num-bigint = "0.4.6"
+num-integer = "0.1.46"
+num-rational = "0.4.2"
+num-traits = "0.2.19"
+owo-colors = "4.3.0"
+rustyline = "18.0.0"
+serde = { version = "1.0.228", features = ["derive"] }
+thiserror = "2.0.18"
+toml = "1.1.2"
