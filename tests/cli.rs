@@ -59,48 +59,81 @@ fn one_shot_arithmetic() {
 
 #[test]
 fn one_shot_exact_fractions() {
-    assert_eq!(eval(&["1/3 + 1/3"]), "2/3");
-    // 0.1 + 0.2 is exactly 3/10 (shown as a fraction in the default auto mode).
-    assert_eq!(eval(&["0.1 + 0.2"]), "3/10");
+    // Exact arithmetic, rendered as fractions via the format string.
+    assert_eq!(eval(&["--output-format", "{fraction}", "1/3 + 1/3"]), "2/3");
+    // 0.1 + 0.2 is exactly 3/10.
+    assert_eq!(
+        eval(&["--output-format", "{fraction}", "0.1 + 0.2"]),
+        "3/10"
+    );
 }
 
 #[test]
 fn one_shot_roots_and_constants() {
     assert_eq!(eval(&["sqrt(16)"]), "4");
-    assert_eq!(eval(&["sqrt(2)"]), "1.414213562373");
-    assert_eq!(eval(&["pi"]), "3.14159265359");
+    // The default {decimal} shows all digits the 64-bit precision justifies.
+    assert_eq!(eval(&["sqrt(2)"]), "1.41421356237309505");
+    assert_eq!(eval(&["pi"]), "3.14159265358979324");
 }
 
 #[test]
-fn output_base_flags() {
-    assert_eq!(eval(&["--output-base", "16", "255"]), "0xff");
-    assert_eq!(eval(&["--output-base", "10,16", "255"]), "255  0xff");
-    assert_eq!(eval(&["--output-base", "16", "--no-prefix", "255"]), "ff");
+fn default_decimal_is_arbitrary_precision() {
+    // Exact values with a finite decimal are shown in full, not rounded to a
+    // fixed width (10^-30 used to round to 0).
+    assert_eq!(eval(&["10 ** -30"]), "0.000000000000000000000000000001");
+    // Raising precision shows more digits of a non-terminating value.
+    assert_eq!(eval(&["1/3"]), "0.33333333333333333");
+    assert_eq!(
+        eval(&["--precision", "128", "1/3"]),
+        "0.333333333333333333333333333333333333"
+    );
+}
+
+#[test]
+fn output_format_bases_and_prefix() {
+    assert_eq!(eval(&["--output-format", "{decimal:#:16}", "255"]), "0xff");
+    assert_eq!(
+        eval(&["--output-format", "{decimal}  {decimal:#:16}", "255"]),
+        "255  0xff"
+    );
+    assert_eq!(eval(&["--output-format", "{decimal::16}", "255"]), "ff");
+    assert_eq!(eval(&["--output-format", "{decimal:#U:16}", "255"]), "0xFF");
     assert_eq!(eval(&["0xFF & 0x0F"]), "15");
 }
 
 #[test]
-fn decimal_and_scientific_flags() {
+fn output_format_decimal_and_scientific() {
+    assert_eq!(eval(&["--output-format", "{decimal:.4}", "2/3"]), "0.6667");
+    assert_eq!(eval(&["--output-format", "{decimal:.3}", "1/8"]), "0.125");
     assert_eq!(
-        eval(&["--fractions", "never", "--decimals", "4", "2/3"]),
-        "0.6667"
-    );
-    assert_eq!(
-        eval(&["--fractions", "never", "--decimals", "3", "1/8"]),
-        "0.125"
-    );
-    assert_eq!(
-        eval(&[
-            "--fractions",
-            "never",
-            "--notation",
-            "scientific",
-            "--decimals",
-            "4",
-            "12345/10",
-        ]),
+        eval(&["--output-format", "{decimal:e.4}", "12345/10"]),
         "1.2345e3"
     );
+    // Scientific generalises to other bases.
+    assert_eq!(
+        eval(&["--output-format", "{decimal:e.4:16}", "1/3"]),
+        "5.5555 × 16^-1"
+    );
+}
+
+#[test]
+fn output_format_fraction_precision() {
+    assert_eq!(
+        eval(&["--output-format", "{fraction:.3}", "3001/3000"]),
+        "300/300"
+    );
+    assert_eq!(
+        eval(&["--output-format", "{fraction:.3~}", "3001/3000"]),
+        "1/1"
+    );
+}
+
+#[test]
+fn invalid_output_format_is_rejected() {
+    let out = run(&["--output-format", "{bogus}", "1"]);
+    // Falls back to the default and warns rather than aborting.
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("output_format"));
 }
 
 #[test]
@@ -124,9 +157,17 @@ fn pipe_mode_shares_state() {
 
 #[test]
 fn pipe_mode_handles_set_command() {
-    let (out, ok) = pipe("/set decimals 2\n1/3\n", &["--fractions", "never"]);
+    let (out, ok) = pipe("/set output_format {decimal:.2}\n1/3\n", &[]);
     assert!(ok);
     assert!(out.contains("0.33"), "stdout was: {out:?}");
+}
+
+#[test]
+fn pipe_mode_set_preserves_spacing() {
+    // The double space between placeholders must survive `/set`.
+    let (out, ok) = pipe("/set output_format {decimal}  {decimal:#:16}\n255\n", &[]);
+    assert!(ok);
+    assert!(out.contains("255  0xff"), "stdout was: {out:?}");
 }
 
 #[test]

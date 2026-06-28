@@ -17,46 +17,18 @@ use std::path::PathBuf;
 use directories::ProjectDirs;
 use serde::Deserialize;
 
-/// How decimals are laid out.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, clap::ValueEnum)]
-#[serde(rename_all = "lowercase")]
-pub enum Notation {
-    /// Ordinary positional notation, e.g. `1234.5`.
-    Classic,
-    /// Scientific notation, e.g. `1.2345e3` (base 10 only).
-    Scientific,
-}
-
-/// When to show a value as a fraction rather than a decimal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, clap::ValueEnum)]
-#[serde(rename_all = "lowercase")]
-pub enum FractionMode {
-    /// Exact non-integers as fractions; approximations as decimals.
-    Auto,
-    /// Always prefer fractions for non-integers.
-    Always,
-    /// Always use decimals.
-    Never,
-}
+/// The default output template: arbitrary-precision trimmed decimals in base 10.
+pub const DEFAULT_OUTPUT_FORMAT: &str = "{decimal}";
 
 /// The fully-resolved settings used while running.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     /// Base used to read bare numeric literals.
     pub input_base: u32,
-    /// Bases the result is rendered in (one rendering per base).
-    pub output_bases: Vec<u32>,
-    /// Whether to prefix non-decimal output with `0x`/`0o`/`0b`.
-    pub prefix: bool,
-    /// Number of fractional digits to show for decimal output.
-    pub decimals: usize,
-    /// Classic or scientific notation.
-    pub notation: Notation,
-    /// Whether to drop meaningless trailing zeros (`0.500` → `0.5`).
-    pub trim_zeros: bool,
-    /// When to render values as fractions.
-    pub fractions: FractionMode,
-    /// Working precision in bits for irrational computations.
+    /// Template describing how a result is rendered (see [`crate::format`]).
+    pub output_format: String,
+    /// Working precision in bits for irrational computations. Also bounds how
+    /// many digits a non-terminating decimal (`1/3`, `pi`) is shown to.
     pub precision: usize,
 }
 
@@ -64,12 +36,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             input_base: 10,
-            output_bases: vec![10],
-            prefix: true,
-            decimals: 12,
-            notation: Notation::Classic,
-            trim_zeros: true,
-            fractions: FractionMode::Auto,
+            output_format: DEFAULT_OUTPUT_FORMAT.to_string(),
             precision: 64,
         }
     }
@@ -81,18 +48,8 @@ impl Default for Settings {
 pub struct PartialSettings {
     /// See [`Settings::input_base`].
     pub input_base: Option<u32>,
-    /// See [`Settings::output_bases`].
-    pub output_bases: Option<Vec<u32>>,
-    /// See [`Settings::prefix`].
-    pub prefix: Option<bool>,
-    /// See [`Settings::decimals`].
-    pub decimals: Option<usize>,
-    /// See [`Settings::notation`].
-    pub notation: Option<Notation>,
-    /// See [`Settings::trim_zeros`].
-    pub trim_zeros: Option<bool>,
-    /// See [`Settings::fractions`].
-    pub fractions: Option<FractionMode>,
+    /// See [`Settings::output_format`].
+    pub output_format: Option<String>,
     /// See [`Settings::precision`].
     pub precision: Option<usize>,
 }
@@ -103,23 +60,8 @@ impl PartialSettings {
         if let Some(v) = self.input_base {
             settings.input_base = v;
         }
-        if let Some(v) = self.output_bases {
-            settings.output_bases = v;
-        }
-        if let Some(v) = self.prefix {
-            settings.prefix = v;
-        }
-        if let Some(v) = self.decimals {
-            settings.decimals = v;
-        }
-        if let Some(v) = self.notation {
-            settings.notation = v;
-        }
-        if let Some(v) = self.trim_zeros {
-            settings.trim_zeros = v;
-        }
-        if let Some(v) = self.fractions {
-            settings.fractions = v;
+        if let Some(v) = self.output_format {
+            settings.output_format = v;
         }
         if let Some(v) = self.precision {
             settings.precision = v;
@@ -132,11 +74,16 @@ const BASE_RANGE: std::ops::RangeInclusive<u32> = 2..=36;
 
 impl Settings {
     /// Build the effective settings from the file and CLI layers on top of the
-    /// defaults.
+    /// defaults. An invalid `output_format` from a non-interactive layer is
+    /// reported and reset to the default rather than failing the whole run.
     pub fn resolved(file: PartialSettings, cli: PartialSettings) -> Settings {
         let mut settings = Settings::default();
         file.merge_into(&mut settings);
         cli.merge_into(&mut settings);
+        if let Err(msg) = crate::format::validate_format(&settings.output_format) {
+            eprintln!("warning: invalid output_format ({msg}); using the default");
+            settings.output_format = DEFAULT_OUTPUT_FORMAT.to_string();
+        }
         settings
     }
 
@@ -145,12 +92,10 @@ impl Settings {
     pub fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
         match key {
             "input_base" => self.input_base = parse_base(value)?,
-            "output_bases" | "output_base" => self.output_bases = parse_bases(value)?,
-            "prefix" => self.prefix = parse_bool(value)?,
-            "decimals" => self.decimals = parse_usize(value, "decimals")?,
-            "notation" => self.notation = parse_notation(value)?,
-            "trim_zeros" => self.trim_zeros = parse_bool(value)?,
-            "fractions" => self.fractions = parse_fractions(value)?,
+            "output_format" => {
+                crate::format::validate_format(value)?;
+                self.output_format = value.to_string();
+            }
             "precision" => self.precision = parse_precision(value)?,
             other => return Err(format!("unknown setting '{other}'")),
         }
@@ -160,32 +105,11 @@ impl Settings {
     /// A `key = value` listing of the current settings, one per line, with
     /// inline documentation showing accepted values.
     pub fn describe(&self) -> String {
-        let bases = self
-            .output_bases
-            .iter()
-            .map(u32::to_string)
-            .collect::<Vec<_>>()
-            .join(",");
-        // Convert Display-only types to String so {:<N} width padding applies.
-        let notation = self.notation.to_string();
-        let fractions = self.fractions.to_string();
         format!(
-            "input_base   = {:<12}  # base for numeric literals (2–36)\n\
-             output_bases = {:<12}  # result bases, comma-separated (2–36)\n\
-             prefix       = {:<12}  # 0x/0o/0b prefix on non-decimal output (true/false)\n\
-             decimals     = {:<12}  # fractional digits in decimal output (integer ≥ 0)\n\
-             notation     = {:<12}  # decimal layout (classic/scientific)\n\
-             trim_zeros   = {:<12}  # drop trailing zeros (true/false)\n\
-             fractions    = {:<12}  # show fractions (auto/always/never)\n\
-             precision    = {:<12}  # irrational working precision in bits (integer ≥ 8)",
-            self.input_base,
-            bases,
-            self.prefix,
-            self.decimals,
-            notation,
-            self.trim_zeros,
-            fractions,
-            self.precision,
+            "input_base    = {:<12}  # base for numeric literals (2–36)\n\
+             precision     = {:<12}  # working precision in bits; also caps non-terminating decimals (≥ 8)\n\
+             output_format = {}  # result template; placeholders {{decimal}} / {{fraction}}",
+            self.input_base, self.precision, self.output_format,
         )
     }
 }
@@ -202,26 +126,6 @@ fn parse_base(value: &str) -> Result<u32, String> {
     }
 }
 
-fn parse_bases(value: &str) -> Result<Vec<u32>, String> {
-    let bases = value
-        .split(',')
-        .map(|part| parse_base(part.trim()))
-        .collect::<Result<Vec<_>, _>>()?;
-    if bases.is_empty() {
-        Err("expected at least one base".into())
-    } else {
-        Ok(bases)
-    }
-}
-
-fn parse_bool(value: &str) -> Result<bool, String> {
-    match value.trim().to_ascii_lowercase().as_str() {
-        "true" | "on" | "yes" | "1" => Ok(true),
-        "false" | "off" | "no" | "0" => Ok(false),
-        _ => Err(format!("expected true/false, got '{value}'")),
-    }
-}
-
 fn parse_usize(value: &str, what: &str) -> Result<usize, String> {
     value
         .trim()
@@ -235,42 +139,6 @@ fn parse_precision(value: &str) -> Result<usize, String> {
         Ok(bits)
     } else {
         Err("precision must be at least 8 bits".into())
-    }
-}
-
-fn parse_notation(value: &str) -> Result<Notation, String> {
-    match value.trim().to_ascii_lowercase().as_str() {
-        "classic" => Ok(Notation::Classic),
-        "scientific" => Ok(Notation::Scientific),
-        _ => Err(format!("expected classic/scientific, got '{value}'")),
-    }
-}
-
-fn parse_fractions(value: &str) -> Result<FractionMode, String> {
-    match value.trim().to_ascii_lowercase().as_str() {
-        "auto" => Ok(FractionMode::Auto),
-        "always" => Ok(FractionMode::Always),
-        "never" => Ok(FractionMode::Never),
-        _ => Err(format!("expected auto/always/never, got '{value}'")),
-    }
-}
-
-impl std::fmt::Display for Notation {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Notation::Classic => "classic",
-            Notation::Scientific => "scientific",
-        })
-    }
-}
-
-impl std::fmt::Display for FractionMode {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            FractionMode::Auto => "auto",
-            FractionMode::Always => "always",
-            FractionMode::Never => "never",
-        })
     }
 }
 
@@ -302,28 +170,28 @@ mod tests {
     #[test]
     fn layering_overrides_in_order() {
         let file = PartialSettings {
-            decimals: Some(4),
-            prefix: Some(false),
+            input_base: Some(2),
+            precision: Some(32),
             ..Default::default()
         };
         let cli = PartialSettings {
-            decimals: Some(8),
+            precision: Some(128),
             ..Default::default()
         };
         let s = Settings::resolved(file, cli);
-        assert_eq!(s.decimals, 8); // CLI wins over file
-        assert!(!s.prefix); // file wins over default
-        assert_eq!(s.input_base, 10); // default untouched
+        assert_eq!(s.precision, 128); // CLI wins over file
+        assert_eq!(s.input_base, 2); // file wins over default
+        assert_eq!(s.output_format, DEFAULT_OUTPUT_FORMAT); // default untouched
     }
 
     #[test]
     fn set_validates_values() {
         let mut s = Settings::default();
-        assert!(s.set("decimals", "20").is_ok());
-        assert_eq!(s.decimals, 20);
-        assert!(s.set("output_bases", "10,16,2").is_ok());
-        assert_eq!(s.output_bases, vec![10, 16, 2]);
-        assert!(s.set("notation", "scientific").is_ok());
+        assert!(s.set("input_base", "16").is_ok());
+        assert_eq!(s.input_base, 16);
+        assert!(s.set("output_format", "{fraction}").is_ok());
+        assert_eq!(s.output_format, "{fraction}");
+        assert!(s.set("output_format", "{bogus}").is_err());
         assert!(s.set("input_base", "99").is_err());
         assert!(s.set("precision", "4").is_err());
         assert!(s.set("bogus", "1").is_err());
@@ -332,16 +200,24 @@ mod tests {
     #[test]
     fn config_toml_parses() {
         let toml = r#"
-            decimals = 6
-            output_bases = [10, 16]
-            notation = "scientific"
-            fractions = "never"
+            input_base = 16
+            precision = 128
+            output_format = "{fraction}"
         "#;
         let partial: PartialSettings = toml::from_str(toml).unwrap();
         let s = Settings::resolved(partial, PartialSettings::default());
-        assert_eq!(s.decimals, 6);
-        assert_eq!(s.output_bases, vec![10, 16]);
-        assert_eq!(s.notation, Notation::Scientific);
-        assert_eq!(s.fractions, FractionMode::Never);
+        assert_eq!(s.input_base, 16);
+        assert_eq!(s.precision, 128);
+        assert_eq!(s.output_format, "{fraction}");
+    }
+
+    #[test]
+    fn invalid_output_format_falls_back_to_default() {
+        let file = PartialSettings {
+            output_format: Some("{nope}".to_string()),
+            ..Default::default()
+        };
+        let s = Settings::resolved(file, PartialSettings::default());
+        assert_eq!(s.output_format, DEFAULT_OUTPUT_FORMAT);
     }
 }

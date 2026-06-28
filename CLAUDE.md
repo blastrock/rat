@@ -37,8 +37,10 @@ enum Number { Exact(BigRational), Approx(BigRational) }
   powers). These never lose precision — `0.1 + 0.2` is exactly `3/10`.
 * `Approx` appears the moment something irrational is involved. The tag is
   **contagious**: any operation touching an `Approx` yields an `Approx`.
-* The formatter shows exact non-integers as fractions (in `auto` mode) and
-  approximations as decimals, so the UI never claims an approximation is exact.
+* The tag **no longer affects formatting** — rendering is driven entirely by the
+  `output_format` template (decimals by default, fractions on request). The tag
+  still matters for evaluation (e.g. perfect-power shortcuts in `functions`) and
+  is exposed via `Number::is_exact`.
 
 Irrational functions use [`astro-float`](https://docs.rs/astro-float) purely as
 a compute kernel: convert operands to `BigFloat`, call the function at the
@@ -56,6 +58,13 @@ rounding later is a localized change (compute the precision differently, or loop
 raising it until the displayed digits stabilize) rather than a rewrite. Keep it
 that way.
 
+The same `precision` also bounds **display**: a bare `{decimal}` shows an exact
+terminating value in full (via `format::terminating_places`), but caps repeating
+fractions and approximations at `format::precision_decimals(precision, base)` —
+`floor(precision / log2(base))` minus a two-digit guard. The guard is a
+heuristic, not exact rounding: the last shown digit of an approximation can
+still be off by one. Ziv-style adaptive rounding (above) is the proper fix.
+
 ## Module map (`src/`)
 
 | Module | Responsibility |
@@ -66,8 +75,8 @@ that way.
 | `number` | `Number`, exact arithmetic, bitwise ops, and the `BigFloat` bridge. |
 | `functions` | Built-in functions/constants, reached via `functions::call`. Exact roots for perfect powers; transcendental kernel otherwise. |
 | `eval` | `Context`: variables, precision, constant cache. `eval` commits side effects and updates `_`; `eval_preview` runs against a throwaway var copy for the live preview. |
-| `format` | Pure bignum rendering: bases, fractions/decimals, classic/scientific, zero trimming. No floats. |
-| `config` | `Settings`, layered `defaults < file < CLI < /set`. |
+| `format` | Pure bignum rendering driven by the `output_format` template: a parser (`parse_format_string`/`parse_spec` → `FormatSpec`) and renderers for decimals/fractions, bases, classic/scientific, sig-digit fraction rounding, trimming. No floats. |
+| `config` | `Settings` (`input_base`, `output_format`, `precision`), layered `defaults < file < CLI < /set`. |
 | `highlight` | Token-based colouring (numbers plain, operators coloured, brackets 4-coloured by depth). |
 | `repl` | `Session`, `handle_line` (shared by all modes), and the rustyline `Helper`. |
 

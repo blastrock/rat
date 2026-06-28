@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 use clap::Parser;
 
-use rat::config::{self, FractionMode, Notation, PartialSettings, Settings};
+use rat::config::{self, PartialSettings, Settings};
 use rat::repl::{self, LineResult, Session};
 
 /// An arbitrary-precision REPL calculator.
@@ -29,34 +29,12 @@ struct Cli {
     /// Base for reading bare numeric literals.
     #[arg(long, value_name = "N")]
     input_base: Option<u32>,
-    /// Output base(s), comma-separated, e.g. `10,16`.
-    #[arg(long, value_name = "LIST", value_delimiter = ',')]
-    output_base: Option<Vec<u32>>,
-    /// Number of fractional digits for decimal output.
-    #[arg(long, value_name = "N")]
-    decimals: Option<usize>,
-    /// Decimal layout.
-    #[arg(long, value_name = "MODE")]
-    notation: Option<Notation>,
-    /// When to render values as fractions.
-    #[arg(long, value_name = "MODE")]
-    fractions: Option<FractionMode>,
+    /// Template describing how a result is rendered, e.g. `{decimal:.6}`.
+    #[arg(long, value_name = "TEMPLATE")]
+    output_format: Option<String>,
     /// Working precision in bits for irrational computations.
     #[arg(long, value_name = "BITS")]
     precision: Option<usize>,
-
-    /// Show `0x`/`0o`/`0b` prefixes on non-decimal output.
-    #[arg(long)]
-    prefix: bool,
-    /// Hide non-decimal prefixes.
-    #[arg(long, conflicts_with = "prefix")]
-    no_prefix: bool,
-    /// Trim meaningless trailing zeros.
-    #[arg(long)]
-    trim_zeros: bool,
-    /// Keep meaningless trailing zeros.
-    #[arg(long, conflicts_with = "trim_zeros")]
-    no_trim_zeros: bool,
 
     /// Read settings from a specific config file.
     #[arg(long, value_name = "PATH")]
@@ -112,12 +90,7 @@ fn resolve_settings(cli: &Cli) -> Settings {
 
     let cli_overrides = PartialSettings {
         input_base: cli.input_base,
-        output_bases: cli.output_base.clone(),
-        prefix: tristate(cli.prefix, cli.no_prefix),
-        decimals: cli.decimals,
-        notation: cli.notation,
-        trim_zeros: tristate(cli.trim_zeros, cli.no_trim_zeros),
-        fractions: cli.fractions,
+        output_format: cli.output_format.clone(),
         precision: cli.precision,
     };
 
@@ -141,15 +114,6 @@ fn run_batch(settings: Settings) -> ExitCode {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
-    }
-}
-
-/// Combine a `--flag` / `--no-flag` pair into an optional override.
-fn tristate(yes: bool, no: bool) -> Option<bool> {
-    match (yes, no) {
-        (true, _) => Some(true),
-        (_, true) => Some(false),
-        _ => None,
     }
 }
 

@@ -103,8 +103,7 @@ pub fn handle_line(
 
 /// Handle a `/`-prefixed meta command.
 fn handle_meta(session: &mut Session, command: &str, color: bool) -> LineResult {
-    let mut parts = command.split_whitespace();
-    let name = parts.next().unwrap_or("");
+    let name = command.split_whitespace().next().unwrap_or("");
     match name {
         "/quit" | "/exit" | "/q" => LineResult::Quit,
         "/help" | "/h" | "/?" => {
@@ -119,7 +118,8 @@ fn handle_meta(session: &mut Session, command: &str, color: bool) -> LineResult 
             print_config(session);
             LineResult::Continue
         }
-        "/set" => set_command(session, parts.collect(), color),
+        // Pass the raw remainder so format strings keep their exact spacing.
+        "/set" => set_command(session, command[name.len()..].trim_start(), color),
         other => {
             report_message(&format!("unknown command '{other}' (try /help)"), color);
             LineResult::Failed
@@ -127,18 +127,20 @@ fn handle_meta(session: &mut Session, command: &str, color: bool) -> LineResult 
     }
 }
 
-/// Implement `/set <key> <value>`.
-fn set_command(session: &mut Session, args: Vec<&str>, color: bool) -> LineResult {
-    let [key, value @ ..] = args.as_slice() else {
+/// Implement `/set <key> <value>`. `args` is the raw text after `/set`, so the
+/// value keeps its exact spacing; surrounding double quotes (if any) are
+/// stripped, letting a value carry intentional leading/trailing spaces.
+fn set_command(session: &mut Session, args: &str, color: bool) -> LineResult {
+    let Some((key, value)) = args.split_once(char::is_whitespace) else {
         report_message("usage: /set <key> <value>", color);
         return LineResult::Failed;
     };
+    let value = strip_quotes(value.trim_start());
     if value.is_empty() {
         report_message("usage: /set <key> <value>", color);
         return LineResult::Failed;
     }
-    let value = value.join(" ");
-    match session.settings.set(key, &value) {
+    match session.settings.set(key, value) {
         Ok(()) => {
             // Precision lives in both the settings and the evaluation context.
             session.ctx.set_precision(session.settings.precision);
@@ -150,6 +152,13 @@ fn set_command(session: &mut Session, args: Vec<&str>, color: bool) -> LineResul
             LineResult::Failed
         }
     }
+}
+
+/// Strip one pair of surrounding double quotes, if present.
+fn strip_quotes(s: &str) -> &str {
+    s.strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .unwrap_or(s)
 }
 
 fn print_help() {
@@ -164,8 +173,10 @@ fn print_help() {
          Functions:  {}\n\
          Constants:  {}\n\
          \n\
+         Output:     output_format template, e.g. {{decimal:.6}} or {{decimal:#:16}} {{fraction}}\n\
+         \n\
          Commands:\n\
-         \x20 /set <key> <value>   change a setting for this session\n\
+         \x20 /set <key> <value>   change a setting (input_base, precision, output_format)\n\
          \x20 /config              show the current settings\n\
          \x20 /vars                list defined variables\n\
          \x20 /help                show this help\n\
@@ -444,13 +455,28 @@ mod tests {
     fn set_command_updates_settings() {
         let mut s = session();
         assert_eq!(
-            handle_line(&mut s, "/set decimals 3", false, false),
+            handle_line(&mut s, "/set output_format {fraction}", false, false),
             LineResult::Continue
         );
-        assert_eq!(s.settings.decimals, 3);
+        assert_eq!(s.settings.output_format, "{fraction}");
         // Precision is mirrored into the evaluation context.
         handle_line(&mut s, "/set precision 256", false, false);
         assert_eq!(s.ctx.precision(), 256);
+    }
+
+    #[test]
+    fn set_command_preserves_internal_spacing() {
+        let mut s = session();
+        assert_eq!(
+            handle_line(
+                &mut s,
+                "/set output_format {decimal}  {fraction}",
+                false,
+                false
+            ),
+            LineResult::Continue
+        );
+        assert_eq!(s.settings.output_format, "{decimal}  {fraction}");
     }
 
     #[test]

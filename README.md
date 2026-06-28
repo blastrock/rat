@@ -6,8 +6,9 @@ An arbitrary-precision command-line calculator with a REPL, in the spirit of
 `rat` keeps numbers exact for as long as it can. Arithmetic is done on fractions
 of big integers, so `1/3 + 1/3` is exactly `2/3` and `0.1 + 0.2` is exactly
 `3/10` — no floating-point surprises. Values that are genuinely irrational
-(`sqrt(2)`, `pi`, `sin(1)`) are computed at a configurable precision and shown
-as decimals, clearly distinguished from exact results.
+(`sqrt(2)`, `pi`, `sin(1)`) are computed at a configurable precision. How
+results are rendered — decimals or fractions, bases, scientific notation — is
+controlled by a single `output_format` template.
 
 > This project was vibecoded — written end-to-end with an AI assistant
 > (Claude). Treat it accordingly.
@@ -25,8 +26,9 @@ as decimals, clearly distinguished from exact results.
 - A live preview of the result shown after the cursor while you type.
 - C-style integer literals (`0x`, `0b`, `0o`) with `_` digit separators.
 - Variables, with `_` holding the last result.
-- Configurable output: multiple bases at once, decimals vs. fractions, classic
-  vs. scientific notation, rounding, and zero trimming.
+- Configurable output via a single `output_format` template: multiple bases at
+  once, decimals vs. fractions, classic vs. scientific notation, precision,
+  alignment, and zero trimming.
 
 ## Install
 
@@ -117,13 +119,56 @@ Settings are resolved in four layers, each overriding the previous one:
 | Setting | Default | Meaning |
 |---|---|---|
 | `input_base` | `10` | base for reading bare numeric literals |
-| `output_bases` | `[10]` | base(s) the result is shown in |
-| `prefix` | `true` | add `0x`/`0o`/`0b` to non-decimal output |
-| `decimals` | `12` | fractional digits for decimal output |
-| `notation` | `classic` | `classic` or `scientific` |
-| `trim_zeros` | `true` | drop meaningless trailing zeros |
-| `fractions` | `auto` | `auto` (exact→fraction, approx→decimal), `always`, or `never` |
-| `precision` | `64` | working precision in bits for irrational computations |
+| `output_format` | `{decimal}` | template describing how a result is rendered (see below) |
+| `precision` | `64` | working precision in bits; also caps how many digits a non-terminating decimal is shown to |
+
+### Output format
+
+`output_format` is a template of literal text and `{…}` placeholders (write
+`{{` / `}}` for literal braces). Each placeholder renders the result; using
+several is how you show multiple bases or columns side by side.
+
+```
+{kind[:flags[:base]]}
+kind  = decimal | fraction
+base  = 2..=36 (decimal, default 10)
+flags = [fill align] [width] (flag)*
+  fill   any char, recognised only when followed by an align char
+  align  < (left) | > (right)
+  width  minimum total width of the placeholder
+  +      force a leading sign on non-negative values
+  #      base prefix (0x/0o/0b); the prefix itself stays lowercase
+  U      uppercase the alphabetic digits (bases > 10)
+  .N     precision — decimal: fractional digits; fraction: significant digits.
+         An explicit .N on a decimal means exactly N digits unless ~ is added.
+         Omitting .N gives the arbitrary-precision default (see below).
+  ~      simplify the rounded result (decimal: trim trailing zeros;
+                                      fraction: reduce to lowest terms)
+  e      scientific notation (decimal only)
+```
+
+**Arbitrary precision.** A bare `{decimal}` (no `.N`) shows an exact value with
+a finite decimal expansion *in full* — `10 ** -30` prints all thirty places.
+Values that never terminate (repeating fractions like `1/3`, and irrational
+approximations like `pi`) are capped at the number of digits the working
+`precision` justifies, so raising `precision` shows more of both.
+
+Scientific notation in base 10 uses `1.2345e3`; in other bases it uses
+`mantissa × base^exp` (because `e` is a valid digit in bases ≥ 15).
+
+| `output_format` | `1/3` | `sqrt(2)` | `255` |
+|---|---|---|---|
+| `{decimal}` (default) | `0.33333333333333333` | `1.41421356237309505` | `255` |
+| `{decimal:.6}` | `0.333333` | `1.414214` | `255.000000` |
+| `{fraction}` | `1/3` | huge dyadic fraction | `255/1` |
+| `{fraction:.3~}` | `1/3` | small reduced fraction | `255/1` |
+| `{decimal:#:16}` | `0x0.555555…` | `0x1.6a09…` | `0xff` |
+| `{decimal} = {decimal:#U:16}` | — | — | `255 = 0xFF` |
+
+> **Note:** the exact/approximate distinction does not change the *shape* of the
+> rendering — the format string alone decides decimal vs. fraction. (It only
+> bounds how many digits a non-terminating decimal is shown to.) Pick
+> `{fraction}` when you want fractions.
 
 ### Config file
 
@@ -132,25 +177,22 @@ A TOML file at the platform config directory (`rat/config.toml`, e.g.
 exact path. Example:
 
 ```toml
-output_bases = [10, 16]
-decimals = 20
-fractions = "never"
-notation = "scientific"
+input_base = 10
+output_format = "{decimal} = {decimal:#:16}"
+precision = 128
 ```
 
 ### Command-line flags
 
 ```
---input-base <N>        --output-base <LIST>     --decimals <N>
---notation <MODE>       --fractions <MODE>       --precision <BITS>
---prefix / --no-prefix  --trim-zeros / --no-trim-zeros
+--input-base <N>        --output-format <TEMPLATE>   --precision <BITS>
 --config <PATH>         --no-config
 ```
 
-For example, show a value in both decimal and hex with four decimal places:
+For example, show a value in both decimal and hex:
 
 ```sh
-$ rat --output-base 10,16 --decimals 4 "255"
+$ rat --output-format "{decimal}  {decimal:#:16}" "255"
 255  0xff
 ```
 
@@ -165,12 +207,12 @@ $ rat --output-base 10,16 --decimals 4 "255"
 | `/quit` | exit (also `Ctrl-D`) |
 
 ```
-> /set fractions never
-fractions = never
+> /set output_format {fraction}
+output_format = {fraction}
 > 1 / 3
-0.333333333333
-> /set decimals 4
-decimals = 4
+1/3
+> /set output_format {decimal:.4}
+output_format = {decimal:.4}
 > 1 / 3
 0.3333
 ```
