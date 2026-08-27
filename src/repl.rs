@@ -387,7 +387,7 @@ impl Highlighter for RatHelper {
     }
 
     fn highlight_hint<'h>(&self, hint: &'h str) -> std::borrow::Cow<'h, str> {
-        std::borrow::Cow::Owned(highlight::dim(hint))
+        std::borrow::Cow::Owned(highlight::grey(hint))
     }
 
     fn highlight_char(&self, _line: &str, _pos: usize, kind: CmdKind) -> bool {

@@ -17,6 +17,7 @@ const OPERATOR: &str = "\x1b[33m"; // yellow
 const FUNCTION: &str = "\x1b[36m"; // cyan
 const CONSTANT: &str = "\x1b[35m"; // magenta
 const ERROR: &str = "\x1b[31m"; // red
+const GREY: &str = "\x1b[38;5;244m"; // mid grey, for the inline result preview
 
 /// Four colours for nested brackets; pairs at the same depth share a colour.
 const BRACKETS: [&str; 4] = [
@@ -26,9 +27,10 @@ const BRACKETS: [&str; 4] = [
     "\x1b[38;5;201m", // pink
 ];
 
-/// Wrap `text` in the dim/faint style, used for the inline result preview.
-pub fn dim(text: &str) -> String {
-    format!("\x1b[2m{text}{RESET}")
+/// Wrap `text` in grey, used for the inline result preview. An explicit grey
+/// rather than the faint attribute (`SGR 2`), which many terminals ignore.
+pub fn grey(text: &str) -> String {
+    format!("{GREY}{text}{RESET}")
 }
 
 /// Wrap `text` in the error colour.
