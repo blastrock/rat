@@ -141,10 +141,12 @@ fn set_command(session: &mut Session, args: &str, color: bool) -> LineResult {
         return LineResult::Failed;
     }
     match session.settings.set(key, value) {
-        Ok(()) => {
+        // The echoed value is the one actually stored, so a named
+        // `output_format` shows the template it expanded to.
+        Ok(stored) => {
             // Precision lives in both the settings and the evaluation context.
             session.ctx.set_precision(session.settings.precision);
-            println!("{key} = {value}");
+            println!("{key} = {stored}");
             LineResult::Continue
         }
         Err(msg) => {
@@ -174,6 +176,7 @@ fn print_help() {
          Constants:  {}\n\
          \n\
          Output:     output_format template, e.g. {{decimal:.6}} or {{decimal:#:16}} {{fraction}}\n\
+         \x20           named formats: {}\n\
          \n\
          Commands:\n\
          \x20 /set <key> <value>   change a setting (input_base, precision, output_format)\n\
@@ -183,6 +186,7 @@ fn print_help() {
          \x20 /quit                exit (also Ctrl-D)",
         functions::FUNCTIONS.join(", "),
         functions::CONSTANTS.join(", "),
+        crate::config::named_format_list(),
     );
 }
 

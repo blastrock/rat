@@ -29,7 +29,8 @@ struct Cli {
     /// Base for reading bare numeric literals.
     #[arg(long, value_name = "N")]
     input_base: Option<u32>,
-    /// Template describing how a result is rendered, e.g. `{decimal:.6}`.
+    /// Template describing how a result is rendered, e.g. `{decimal:.6}`, or a
+    /// named format (default, fraction, binary, octal, hexadecimal, programming).
     #[arg(long, value_name = "TEMPLATE")]
     output_format: Option<String>,
     /// Working precision in bits for irrational computations.

@@ -119,8 +119,33 @@ Settings are resolved in four layers, each overriding the previous one:
 | Setting | Default | Meaning |
 |---|---|---|
 | `input_base` | `10` | base for reading bare numeric literals |
-| `output_format` | `{decimal}` | template describing how a result is rendered (see below) |
+| `output_format` | `{decimal}` | template describing how a result is rendered, or a named format (see below) |
 | `precision` | `64` | working precision in bits; also caps how many digits a non-terminating decimal is shown to |
+
+### Named formats
+
+For the common cases, `output_format` also accepts a name instead of a template:
+
+| Name | Template | `255` |
+|---|---|---|
+| `default` | `{decimal}` | `255` |
+| `fraction` | `{fraction}` | `255/1` |
+| `binary` | `{decimal:#:2}` | `0b11111111` |
+| `octal` | `{decimal:#:8}` | `0o377` |
+| `hexadecimal` | `{decimal:#:16}` | `0xff` |
+| `programming` | `{decimal}  {decimal:#:16}  {decimal:#:2}` | `255  0xff  0b11111111` |
+
+A name works anywhere a template does — in the config file, behind
+`--output-format`, and in `/set`:
+
+```
+> /set output_format programming
+output_format = {decimal}  {decimal:#:16}  {decimal:#:2}
+> 255
+255  0xff  0b11111111
+```
+
+Anything that is not one of these names is taken as a literal template.
 
 ### Output format
 

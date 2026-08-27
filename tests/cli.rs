@@ -129,6 +129,31 @@ fn output_format_fraction_precision() {
 }
 
 #[test]
+fn output_format_named_presets() {
+    assert_eq!(eval(&["--output-format", "hexadecimal", "255"]), "0xff");
+    assert_eq!(eval(&["--output-format", "binary", "255"]), "0b11111111");
+    assert_eq!(eval(&["--output-format", "octal", "255"]), "0o377");
+    assert_eq!(eval(&["--output-format", "fraction", "1/3"]), "1/3");
+    assert_eq!(
+        eval(&["--output-format", "programming", "255"]),
+        "255  0xff  0b11111111"
+    );
+    assert_eq!(eval(&["--output-format", "default", "1/8"]), "0.125");
+}
+
+#[test]
+fn pipe_mode_set_named_format() {
+    let (out, ok) = pipe("/set output_format programming\n255\n", &[]);
+    assert!(ok);
+    // The echo shows the template the name expanded to.
+    assert!(
+        out.contains("output_format = {decimal}  {decimal:#:16}  {decimal:#:2}"),
+        "stdout was: {out:?}"
+    );
+    assert!(out.contains("255  0xff  0b11111111"), "stdout was: {out:?}");
+}
+
+#[test]
 fn invalid_output_format_is_rejected() {
     let out = run(&["--output-format", "{bogus}", "1"]);
     // Falls back to the default and warns rather than aborting.

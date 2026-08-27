@@ -20,6 +20,35 @@ use serde::Deserialize;
 /// The default output template: arbitrary-precision trimmed decimals in base 10.
 pub const DEFAULT_OUTPUT_FORMAT: &str = "{decimal}";
 
+/// Named shorthands for common `output_format` templates. A value given for
+/// `output_format` (in the config file, on the command line, or via `/set`) is
+/// looked up here first; anything else is taken as a literal template.
+pub const NAMED_FORMATS: &[(&str, &str)] = &[
+    ("default", DEFAULT_OUTPUT_FORMAT),
+    ("fraction", "{fraction}"),
+    ("binary", "{decimal:#:2}"),
+    ("octal", "{decimal:#:8}"),
+    ("hexadecimal", "{decimal:#:16}"),
+    ("programming", "{decimal}  {decimal:#:16}  {decimal:#:2}"),
+];
+
+/// Expand a named format to its template, or return `value` unchanged.
+pub fn resolve_output_format(value: &str) -> String {
+    NAMED_FORMATS
+        .iter()
+        .find(|(name, _)| *name == value)
+        .map_or_else(|| value.to_string(), |(_, template)| template.to_string())
+}
+
+/// The named formats as a `name, name, …` list, for help and `/config` output.
+pub fn named_format_list() -> String {
+    NAMED_FORMATS
+        .iter()
+        .map(|(name, _)| *name)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// The fully-resolved settings used while running.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
@@ -61,7 +90,7 @@ impl PartialSettings {
             settings.input_base = v;
         }
         if let Some(v) = self.output_format {
-            settings.output_format = v;
+            settings.output_format = resolve_output_format(&v);
         }
         if let Some(v) = self.precision {
             settings.precision = v;
@@ -88,18 +117,26 @@ impl Settings {
     }
 
     /// Apply a single `/set key value` override, validating the value. Returns
-    /// a human-readable error describing accepted values on failure.
-    pub fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
+    /// the value actually stored (a named `output_format` expands to its
+    /// template), or a human-readable error describing accepted values.
+    pub fn set(&mut self, key: &str, value: &str) -> Result<String, String> {
         match key {
-            "input_base" => self.input_base = parse_base(value)?,
-            "output_format" => {
-                crate::format::validate_format(value)?;
-                self.output_format = value.to_string();
+            "input_base" => {
+                self.input_base = parse_base(value)?;
+                Ok(self.input_base.to_string())
             }
-            "precision" => self.precision = parse_precision(value)?,
-            other => return Err(format!("unknown setting '{other}'")),
+            "output_format" => {
+                let template = resolve_output_format(value);
+                crate::format::validate_format(&template)?;
+                self.output_format = template;
+                Ok(self.output_format.clone())
+            }
+            "precision" => {
+                self.precision = parse_precision(value)?;
+                Ok(self.precision.to_string())
+            }
+            other => Err(format!("unknown setting '{other}'")),
         }
-        Ok(())
     }
 
     /// A `key = value` listing of the current settings, one per line, with
@@ -108,8 +145,12 @@ impl Settings {
         format!(
             "input_base    = {:<12}  # base for numeric literals (2–36)\n\
              precision     = {:<12}  # working precision in bits; also caps non-terminating decimals (≥ 8)\n\
-             output_format = {}  # result template; placeholders {{decimal}} / {{fraction}}",
-            self.input_base, self.precision, self.output_format,
+             output_format = {}  # result template; placeholders {{decimal}} / {{fraction}}\n\
+             \x20               # named formats: {}",
+            self.input_base,
+            self.precision,
+            self.output_format,
+            named_format_list(),
         )
     }
 }
@@ -195,6 +236,61 @@ mod tests {
         assert!(s.set("input_base", "99").is_err());
         assert!(s.set("precision", "4").is_err());
         assert!(s.set("bogus", "1").is_err());
+    }
+
+    #[test]
+    fn named_formats_expand() {
+        let mut s = Settings::default();
+        assert_eq!(
+            s.set("output_format", "hexadecimal").unwrap(),
+            "{decimal:#:16}"
+        );
+        assert_eq!(s.output_format, "{decimal:#:16}");
+        s.set("output_format", "binary").unwrap();
+        assert_eq!(s.output_format, "{decimal:#:2}");
+        s.set("output_format", "octal").unwrap();
+        assert_eq!(s.output_format, "{decimal:#:8}");
+        s.set("output_format", "fraction").unwrap();
+        assert_eq!(s.output_format, "{fraction}");
+        s.set("output_format", "programming").unwrap();
+        assert_eq!(s.output_format, "{decimal}  {decimal:#:16}  {decimal:#:2}");
+        s.set("output_format", "default").unwrap();
+        assert_eq!(s.output_format, DEFAULT_OUTPUT_FORMAT);
+    }
+
+    #[test]
+    fn every_named_format_is_valid() {
+        for (name, template) in NAMED_FORMATS {
+            assert!(
+                crate::format::validate_format(template).is_ok(),
+                "named format '{name}' is not a valid template"
+            );
+        }
+    }
+
+    #[test]
+    fn named_formats_apply_from_file_and_cli() {
+        let file = PartialSettings {
+            output_format: Some("fraction".to_string()),
+            ..Default::default()
+        };
+        let cli = PartialSettings {
+            output_format: Some("binary".to_string()),
+            ..Default::default()
+        };
+        assert_eq!(
+            Settings::resolved(file.clone(), PartialSettings::default()).output_format,
+            "{fraction}"
+        );
+        assert_eq!(Settings::resolved(file, cli).output_format, "{decimal:#:2}");
+    }
+
+    #[test]
+    fn unknown_name_stays_a_literal_template() {
+        // A brace-free value that is not a named format is a literal template.
+        let mut s = Settings::default();
+        s.set("output_format", "decimal").unwrap();
+        assert_eq!(s.output_format, "decimal");
     }
 
     #[test]

@@ -76,7 +76,7 @@ still be off by one. Ziv-style adaptive rounding (above) is the proper fix.
 | `functions` | Built-in functions/constants, reached via `functions::call`. Exact roots for perfect powers; transcendental kernel otherwise. |
 | `eval` | `Context`: variables, precision, constant cache. `eval` commits side effects and updates `_`; `eval_preview` runs against a throwaway var copy for the live preview. |
 | `format` | Pure bignum rendering driven by the `output_format` template: a parser (`parse_format_string`/`parse_spec` → `FormatSpec`) and renderers for decimals/fractions, bases, classic/scientific, sig-digit fraction rounding, trimming. No floats. |
-| `config` | `Settings` (`input_base`, `output_format`, `precision`), layered `defaults < file < CLI < /set`. |
+| `config` | `Settings` (`input_base`, `output_format`, `precision`), layered `defaults < file < CLI < /set`. `NAMED_FORMATS` maps names (`binary`, `programming`, …) to templates; any other value is a literal template. |
 | `highlight` | Token-based colouring (numbers plain, operators coloured, brackets 4-coloured by depth). |
 | `repl` | `Session`, `handle_line` (shared by all modes), and the rustyline `Helper`. |
 
