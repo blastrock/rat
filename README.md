@@ -82,7 +82,7 @@ $ printf 'a = 10\na * a\n_ + 1\n' | rat
 | Category | Syntax |
 |---|---|
 | Arithmetic | `+`  `-`  `*`  `/`  `//` (floor division)  `%` (floor remainder)  `**` (power) |
-| Bitwise (integers only) | `&`  `|`  `^`  `~`  `<<`  `>>` |
+| Bitwise (integers only) | `&`  `\|`  `^`  `~`  `<<`  `>>` |
 | Grouping | `( … )` |
 | Literals | `42`, `1_000`, `3.14`, `1.5e-3`, `0xFF`, `0b1010`, `0o17` |
 | Variables | `name = value`; `_` is the last result |
