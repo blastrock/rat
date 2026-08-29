@@ -258,6 +258,14 @@ const OUTPUT_FORMAT_HELP_SYNTAX: &str = r"
     ~      simplify the rounded result (decimal: trim trailing zeros;
            fraction: reduce to lowest terms)
     e      scientific notation (decimal only)
+    @      prefix an exactness marker, shown in grey: '= ' when the printed
+           digits are the value, '~ ' when they only approximate it. The
+           marker sits outside any width, so columns still line up
+
+  The '@' marker describes the printed text, not just how the result was
+  computed. An approximation (pi, sqrt) is always '~', and so is an exact value
+  the base or an explicit .N forced to round: 1/3 is '~ 0.333...' in base 10 but
+  '= 0.1' in base 3.
 
   Omitting .N gives arbitrary precision: an exact value with a finite
   expansion is shown in full (10 ** -30 prints all thirty places), while one
@@ -270,10 +278,12 @@ const OUTPUT_FORMAT_HELP_SYNTAX: &str = r"
   Examples, showing 1/3 and then 255:
 
     {decimal}         0.33333333333333333    255
+    {decimal:@}       ~ 0.33333333333333333  = 255
     {decimal:.6}      0.333333               255.000000
     {decimal:.6~}     0.333333               255
     {decimal:e}       3.33333333333333333e-1 2.55e2
     {fraction}        1/3                    255/1
+    {fraction:@}      = 1/3                  = 255/1
     {decimal:#:16}    0x0.55555555555555     0xff
     {decimal:#U:16}   0x0.55555555555555     0xFF
     {decimal:>10}     (right-aligned in a 10-column field)";

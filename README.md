@@ -48,33 +48,36 @@ Interactive REPL:
 ```
 $ rat
 > 1 + 2 * 3
-7
+= 7
 > a = 2 ** 64
-18446744073709551616
+= 18446744073709551616
 > a // 1000
-18446744073709551
+= 18446744073709551
 > sqrt(2)
-1.414213562373
+~ 1.41421356237309505
 ```
 
 The prompt is `>`. You type an expression, and the result appears on the next
-line with no prefix. While typing, a dimmed `= …` preview of the result is shown
+line. The leading `=` or `~` is the exactness marker: `=` means the digits shown
+*are* the value, `~` that they only approximate it. It comes from the `@` flag
+in the default `output_format` (see [Output format](#output-format)), and is
+printed in grey. While typing, a dimmed `-> …` preview of the result is shown
 after the cursor.
 
 One-shot evaluation (prints the result and exits):
 
 ```sh
 $ rat "2 ** 100"
-1267650600228229401496703205376
+= 1267650600228229401496703205376
 ```
 
 Reading from a pipe (one expression per line, state is shared across lines):
 
 ```sh
 $ printf 'a = 10\na * a\n_ + 1\n' | rat
-10
-100
-101
+= 10
+= 100
+= 101
 ```
 
 ## Expression syntax
@@ -119,7 +122,7 @@ Settings are resolved in four layers, each overriding the previous one:
 | Setting | Default | Meaning |
 |---|---|---|
 | `input_base` | `10` | base for reading bare numeric literals |
-| `output_format` | `{decimal}` | template describing how a result is rendered, or a named format (see below) |
+| `output_format` | `{decimal:@}` | template describing how a result is rendered, or a named format (see below) |
 | `precision` | `64` | working precision in bits; also caps how many digits a non-terminating decimal is shown to |
 
 ### Named formats
@@ -128,8 +131,8 @@ For the common cases, `output_format` also accepts a name instead of a template:
 
 | Name | Template | `255` |
 |---|---|---|
-| `default` | `{decimal}` | `255` |
-| `fraction` | `{fraction}` | `255/1` |
+| `default` | `{decimal:@}` | `= 255` |
+| `fraction` | `{fraction:@}` | `= 255/1` |
 | `binary` | `{decimal:#:2}` | `0b11111111` |
 | `octal` | `{decimal:#:8}` | `0o377` |
 | `hexadecimal` | `{decimal:#:16}` | `0xff` |
@@ -170,6 +173,9 @@ flags = [fill align] [width] (flag)*
   ~      simplify the rounded result (decimal: trim trailing zeros;
                                       fraction: reduce to lowest terms)
   e      scientific notation (decimal only)
+  @      prefix an exactness marker: `= ` when the printed digits are the
+         value, `~ ` when they only approximate it. Shown in grey, and placed
+         outside any width so columns still line up.
 ```
 
 **Arbitrary precision.** A bare `{decimal}` (no `.N`) shows an exact value with
@@ -178,22 +184,30 @@ Values that never terminate (repeating fractions like `1/3`, and irrational
 approximations like `pi`) are capped at the number of digits the working
 `precision` justifies, so raising `precision` shows more of both.
 
+**Exactness.** `@` reports whether the *printed text* is the value, so it
+depends on the base and on any rounding the flags ask for, not only on how the
+result was computed: `1/3` is `~ 0.33333333333333333` in base 10 but
+`= 0.1` in base 3, and anything touching an irrational (`pi`, `sqrt(2)`) is `~`
+however short it prints. `{fraction:@}` rounds nothing unless `.N` is given, so
+it marks every exact value `=`.
+
 Scientific notation in base 10 uses `1.2345e3`; in other bases it uses
 `mantissa × base^exp` (because `e` is a valid digit in bases ≥ 15).
 
 | `output_format` | `1/3` | `sqrt(2)` | `255` |
 |---|---|---|---|
-| `{decimal}` (default) | `0.33333333333333333` | `1.41421356237309505` | `255` |
+| `{decimal:@}` (default) | `~ 0.33333333333333333` | `~ 1.41421356237309505` | `= 255` |
+| `{decimal}` | `0.33333333333333333` | `1.41421356237309505` | `255` |
 | `{decimal:.6}` | `0.333333` | `1.414214` | `255.000000` |
-| `{fraction}` | `1/3` | huge dyadic fraction | `255/1` |
+| `{fraction:@}` | `= 1/3` | `~` + huge dyadic fraction | `= 255/1` |
 | `{fraction:.3~}` | `1/3` | small reduced fraction | `255/1` |
 | `{decimal:#:16}` | `0x0.555555…` | `0x1.6a09…` | `0xff` |
 | `{decimal} = {decimal:#U:16}` | — | — | `255 = 0xFF` |
 
-> **Note:** the exact/approximate distinction does not change the *shape* of the
-> rendering — the format string alone decides decimal vs. fraction. (It only
-> bounds how many digits a non-terminating decimal is shown to.) Pick
-> `{fraction}` when you want fractions.
+> **Note:** apart from the `@` marker, the exact/approximate distinction does
+> not change the *shape* of the rendering — the format string alone decides
+> decimal vs. fraction. (It only bounds how many digits a non-terminating
+> decimal is shown to.) Pick `{fraction}` when you want fractions.
 
 ### Config file
 
@@ -233,10 +247,10 @@ $ rat --output-format "{decimal}  {decimal:#:16}" "255"
 | `/quit` | exit (also `Ctrl-D`) |
 
 ```
-> /set output_format {fraction}
-output_format = {fraction}
+> /set output_format fraction
+output_format = {fraction:@}
 > 1 / 3
-1/3
+= 1/3
 > /set output_format {decimal:.4}
 output_format = {decimal:.4}
 > 1 / 3

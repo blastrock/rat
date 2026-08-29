@@ -190,6 +190,7 @@ fn print_help() {
          Constants:  {}\n\
          \n\
          Output:     output_format template, e.g. {{decimal:.6}} or {{decimal:#:16}} {{fraction}}\n\
+         \x20           a '@' flag marks the result '=' exact or '~' approximate\n\
          \x20           named formats: {}\n\
          \n\
          Commands:\n\

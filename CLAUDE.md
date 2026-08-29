@@ -37,10 +37,11 @@ enum Number { Exact(BigRational), Approx(BigRational) }
   powers). These never lose precision — `0.1 + 0.2` is exactly `3/10`.
 * `Approx` appears the moment something irrational is involved. The tag is
   **contagious**: any operation touching an `Approx` yields an `Approx`.
-* The tag **no longer affects formatting** — rendering is driven entirely by the
-  `output_format` template (decimals by default, fractions on request). The tag
-  still matters for evaluation (e.g. perfect-power shortcuts in `functions`) and
-  is exposed via `Number::is_exact`.
+* The tag does not affect the *shape* of the rendering — decimal vs. fraction is
+  the `output_format` template's call alone. It does drive the template's `@`
+  exactness marker, which combines `Number::is_exact` with whether the renderer
+  had to round (so an exact `1/3` still prints `~` in base 10). The tag also
+  matters for evaluation (e.g. perfect-power shortcuts in `functions`).
 
 Irrational functions use [`astro-float`](https://docs.rs/astro-float) purely as
 a compute kernel: convert operands to `BigFloat`, call the function at the
@@ -75,7 +76,7 @@ still be off by one. Ziv-style adaptive rounding (above) is the proper fix.
 | `number` | `Number`, exact arithmetic, bitwise ops, and the `BigFloat` bridge. |
 | `functions` | Built-in functions/constants, reached via `functions::call`. Exact roots for perfect powers; transcendental kernel otherwise. |
 | `eval` | `Context`: variables, precision, constant cache. `eval` commits side effects and updates `_`; `eval_preview` runs against a throwaway var copy for the live preview. |
-| `format` | Pure bignum rendering driven by the `output_format` template: a parser (`parse_format_string`/`parse_spec` → `FormatSpec`) and renderers for decimals/fractions, bases, classic/scientific, sig-digit fraction rounding, trimming. No floats. |
+| `format` | Pure bignum rendering driven by the `output_format` template: a parser (`parse_format_string`/`parse_spec` → `FormatSpec`) and renderers for decimals/fractions, bases, classic/scientific, sig-digit fraction rounding, trimming. No floats. Each renderer returns a `Rendered { text, exact }`; the only colour it emits is the grey `@` marker. |
 | `config` | `Settings` (`input_base`, `output_format`, `precision`), layered `defaults < file < CLI < /set`. `NAMED_FORMATS` maps names (`binary`, `programming`, …) to templates; any other value is a literal template. |
 | `highlight` | Token-based colouring (numbers plain, operators coloured, brackets 4-coloured by depth). |
 | `repl` | `Session`, `handle_line` (shared by all modes), and the rustyline `Helper`. |
