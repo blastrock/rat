@@ -9,7 +9,7 @@
 //! implements:
 //!
 //! * [`Highlighter`] — colours the line as it is typed;
-//! * [`Hinter`] — shows the live `= result` preview after the cursor;
+//! * [`Hinter`] — shows the live `-> result` preview after the cursor;
 //! * [`Validator`] — keeps reading while parentheses are unbalanced.
 //!
 //! The editor owns the helper, while the main loop needs the same evaluation
@@ -213,8 +213,10 @@ fn print_vars(session: &Session) {
         return;
     }
     for (name, value) in vars {
+        // `->` rather than `=`, which the default template already uses as its
+        // exactness marker (`a -> = 6`).
         println!(
-            "{name} = {}",
+            "{name} -> {}",
             format::format_number(value, &session.settings, false)
         );
     }
@@ -323,7 +325,7 @@ struct PreviewState {
 impl RatHelper {
     /// Compute the preview to display after the cursor, updating the carry state.
     ///
-    /// Returns `Some` with the `  = …` text when there is something to show:
+    /// Returns `Some` with the `  -> …` text when there is something to show:
     /// either a freshly evaluated result, or — when the current line no longer
     /// parses — the previous result, kept alive only while the user is appending
     /// at the end of the line.
@@ -353,7 +355,7 @@ impl RatHelper {
                 // The whole hint is greyed by `highlight_hint`, so it is
                 // formatted without colour: a nested reset would end that grey.
                 let text = format!(
-                    "  = {}",
+                    "  -> {}",
                     format::format_number(&value, &session.settings, false)
                 );
                 state.preview = Some(text.clone());
@@ -390,7 +392,7 @@ fn close_open_parens(line: &str) -> String {
     }
 }
 
-/// The inline `= result` preview shown after the cursor.
+/// The inline `-> result` preview shown after the cursor.
 struct PreviewHint {
     text: String,
 }
@@ -536,13 +538,13 @@ mod tests {
     #[test]
     fn preview_shows_fresh_result() {
         let h = helper();
-        assert_eq!(h.preview_text("1+2", 3).as_deref(), Some("  = 3"));
+        assert_eq!(h.preview_text("1+2", 3).as_deref(), Some("  -> = 3"));
     }
 
     #[test]
     fn preview_autocloses_parens() {
         let h = helper();
-        assert_eq!(h.preview_text("2*(3+4", 6).as_deref(), Some("  = 14"));
+        assert_eq!(h.preview_text("2*(3+4", 6).as_deref(), Some("  -> = 14"));
     }
 
     #[test]
@@ -557,13 +559,13 @@ mod tests {
     fn preview_kept_while_appending_incomplete() {
         let h = helper();
         // A valid line establishes the preview...
-        assert_eq!(h.preview_text("1 ", 2).as_deref(), Some("  = 1"));
+        assert_eq!(h.preview_text("1 ", 2).as_deref(), Some("  -> = 1"));
         // ...which is kept as the user appends an operator that doesn't parse...
-        assert_eq!(h.preview_text("1 +", 3).as_deref(), Some("  = 1"));
+        assert_eq!(h.preview_text("1 +", 3).as_deref(), Some("  -> = 1"));
         // ...and stays through further appends.
-        assert_eq!(h.preview_text("1 + ", 4).as_deref(), Some("  = 1"));
+        assert_eq!(h.preview_text("1 + ", 4).as_deref(), Some("  -> = 1"));
         // Completing the expression refreshes it.
-        assert_eq!(h.preview_text("1 + 2", 5).as_deref(), Some("  = 3"));
+        assert_eq!(h.preview_text("1 + 2", 5).as_deref(), Some("  -> = 3"));
     }
 
     #[test]

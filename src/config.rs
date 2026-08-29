@@ -17,15 +17,16 @@ use std::path::PathBuf;
 use directories::ProjectDirs;
 use serde::Deserialize;
 
-/// The default output template: arbitrary-precision trimmed decimals in base 10.
-pub const DEFAULT_OUTPUT_FORMAT: &str = "{decimal}";
+/// The default output template: arbitrary-precision trimmed decimals in base
+/// 10, marked `=` or `~` according to whether the digits are the exact value.
+pub const DEFAULT_OUTPUT_FORMAT: &str = "{decimal:@}";
 
 /// Named shorthands for common `output_format` templates. A value given for
 /// `output_format` (in the config file, on the command line, or via `/set`) is
 /// looked up here first; anything else is taken as a literal template.
 pub const NAMED_FORMATS: &[(&str, &str)] = &[
     ("default", DEFAULT_OUTPUT_FORMAT),
-    ("fraction", "{fraction}"),
+    ("fraction", "{fraction:@}"),
     ("binary", "{decimal:#:2}"),
     ("octal", "{decimal:#:8}"),
     ("hexadecimal", "{decimal:#:16}"),
@@ -395,6 +396,7 @@ mod tests {
         assert_eq!(s.input_base, 16);
         assert!(s.set("output_format", "{fraction}").is_ok());
         assert_eq!(s.output_format, "{fraction}");
+        assert!(s.set("output_format", "{decimal:@}").is_ok());
         assert!(s.set("output_format", "{bogus}").is_err());
         assert!(s.set("input_base", "99").is_err());
         assert!(s.set("precision", "4").is_err());
@@ -414,7 +416,7 @@ mod tests {
         s.set("output_format", "octal").unwrap();
         assert_eq!(s.output_format, "{decimal:#:8}");
         s.set("output_format", "fraction").unwrap();
-        assert_eq!(s.output_format, "{fraction}");
+        assert_eq!(s.output_format, "{fraction:@}");
         s.set("output_format", "programming").unwrap();
         assert_eq!(s.output_format, "{decimal}  {decimal:#:16}  {decimal:#:2}");
         s.set("output_format", "default").unwrap();
@@ -443,7 +445,7 @@ mod tests {
         };
         assert_eq!(
             Settings::resolved(file.clone(), PartialSettings::default()).output_format,
-            "{fraction}"
+            "{fraction:@}"
         );
         assert_eq!(Settings::resolved(file, cli).output_format, "{decimal:#:2}");
     }

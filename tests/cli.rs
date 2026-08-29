@@ -52,9 +52,10 @@ fn pipe(input: &str, args: &[&str]) -> (String, bool) {
 
 #[test]
 fn one_shot_arithmetic() {
-    assert_eq!(eval(&["1 + 2 * 3"]), "7");
-    assert_eq!(eval(&["(1 + 2) * 3"]), "9");
-    assert_eq!(eval(&["2 ** 100"]), "1267650600228229401496703205376");
+    // The default format marks exact results with `=`.
+    assert_eq!(eval(&["1 + 2 * 3"]), "= 7");
+    assert_eq!(eval(&["(1 + 2) * 3"]), "= 9");
+    assert_eq!(eval(&["2 ** 100"]), "= 1267650600228229401496703205376");
 }
 
 #[test]
@@ -70,23 +71,36 @@ fn one_shot_exact_fractions() {
 
 #[test]
 fn one_shot_roots_and_constants() {
-    assert_eq!(eval(&["sqrt(16)"]), "4");
+    // A perfect root stays exact; an irrational one is marked approximate.
+    assert_eq!(eval(&["sqrt(16)"]), "= 4");
     // The default {decimal} shows all digits the 64-bit precision justifies.
-    assert_eq!(eval(&["sqrt(2)"]), "1.41421356237309505");
-    assert_eq!(eval(&["pi"]), "3.14159265358979324");
+    assert_eq!(eval(&["sqrt(2)"]), "~ 1.41421356237309505");
+    assert_eq!(eval(&["pi"]), "~ 3.14159265358979324");
 }
 
 #[test]
 fn default_decimal_is_arbitrary_precision() {
     // Exact values with a finite decimal are shown in full, not rounded to a
     // fixed width (10^-30 used to round to 0).
-    assert_eq!(eval(&["10 ** -30"]), "0.000000000000000000000000000001");
-    // Raising precision shows more digits of a non-terminating value.
-    assert_eq!(eval(&["1/3"]), "0.33333333333333333");
+    assert_eq!(eval(&["10 ** -30"]), "= 0.000000000000000000000000000001");
+    // Raising precision shows more digits of a non-terminating value. Those
+    // digits only approximate 1/3, so the default format marks them `~`.
+    assert_eq!(eval(&["1/3"]), "~ 0.33333333333333333");
     assert_eq!(
         eval(&["--precision", "128", "1/3"]),
-        "0.333333333333333333333333333333333333"
+        "~ 0.333333333333333333333333333333333333"
     );
+}
+
+#[test]
+fn exactness_marker_reflects_the_printed_digits() {
+    // The marker follows the text, not just the value: 1/3 rounds in base 10
+    // but terminates in base 3, and an approximation is `~` however it prints.
+    assert_eq!(eval(&["--output-format", "{decimal:@:3}", "1/3"]), "= 0.1");
+    assert_eq!(eval(&["--output-format", "{decimal:.2@}", "1/3"]), "~ 0.33");
+    assert_eq!(eval(&["--output-format", "{decimal:.2@}", "1/4"]), "= 0.25");
+    // The tag is contagious, so anything touching pi is approximate.
+    assert_eq!(eval(&["--output-format", "{decimal:@}", "pi - pi"]), "~ 0");
 }
 
 #[test]
@@ -98,7 +112,7 @@ fn output_format_bases_and_prefix() {
     );
     assert_eq!(eval(&["--output-format", "{decimal::16}", "255"]), "ff");
     assert_eq!(eval(&["--output-format", "{decimal:#U:16}", "255"]), "0xFF");
-    assert_eq!(eval(&["0xFF & 0x0F"]), "15");
+    assert_eq!(eval(&["0xFF & 0x0F"]), "= 15");
 }
 
 #[test]
@@ -133,12 +147,12 @@ fn output_format_named_presets() {
     assert_eq!(eval(&["--output-format", "hexadecimal", "255"]), "0xff");
     assert_eq!(eval(&["--output-format", "binary", "255"]), "0b11111111");
     assert_eq!(eval(&["--output-format", "octal", "255"]), "0o377");
-    assert_eq!(eval(&["--output-format", "fraction", "1/3"]), "1/3");
+    assert_eq!(eval(&["--output-format", "fraction", "1/3"]), "= 1/3");
     assert_eq!(
         eval(&["--output-format", "programming", "255"]),
         "255  0xff  0b11111111"
     );
-    assert_eq!(eval(&["--output-format", "default", "1/8"]), "0.125");
+    assert_eq!(eval(&["--output-format", "default", "1/8"]), "= 0.125");
 }
 
 #[test]
@@ -177,7 +191,7 @@ fn pipe_mode_shares_state() {
     // An assignment echoes the value it bound, so `a = 10` prints `10`.
     let (out, ok) = pipe("1 + 2\na = 10\na * 2\n_ + 1\n", &[]);
     assert!(ok);
-    assert_eq!(out, "3\n10\n20\n21");
+    assert_eq!(out, "= 3\n= 10\n= 20\n= 21");
 }
 
 #[test]
