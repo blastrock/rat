@@ -85,7 +85,7 @@ pub fn handle_line(
     }
     match session.ctx.eval_str(line, session.settings.input_base) {
         Ok(value) => {
-            let formatted = format::format_number(&value, &session.settings);
+            let formatted = format::format_number(&value, &session.settings, color);
             let shown = if color {
                 highlight::highlight_result(&formatted)
             } else {
@@ -215,7 +215,7 @@ fn print_vars(session: &Session) {
     for (name, value) in vars {
         println!(
             "{name} = {}",
-            format::format_number(value, &session.settings)
+            format::format_number(value, &session.settings, false)
         );
     }
 }
@@ -350,7 +350,12 @@ impl RatHelper {
         let balanced = close_open_parens(line);
         match session.ctx.preview_str(&balanced, base) {
             Ok(value) => {
-                let text = format!("  = {}", format::format_number(&value, &session.settings));
+                // The whole hint is greyed by `highlight_hint`, so it is
+                // formatted without colour: a nested reset would end that grey.
+                let text = format!(
+                    "  = {}",
+                    format::format_number(&value, &session.settings, false)
+                );
                 state.preview = Some(text.clone());
                 Some(text)
             }

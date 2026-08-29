@@ -1,7 +1,9 @@
 //! Rendering a [`Number`] to text according to the configured `output_format`.
 //!
 //! The formatter is pure string/bignum work — no floats — so the output is
-//! deterministic and exact for the digits it shows.
+//! deterministic and exact for the digits it shows. The one thing it colours is
+//! the `@` exactness marker, which the caller cannot tell apart from a literal
+//! `=` in the template afterwards.
 //!
 //! ## The format string
 //!
@@ -115,8 +117,9 @@ enum FormatToken {
     Placeholder(FormatSpec),
 }
 
-/// Render `n` according to `settings.output_format`.
-pub fn format_number(n: &Number, settings: &Settings) -> String {
+/// Render `n` according to `settings.output_format`. With `color`, the `@`
+/// exactness marker is greyed; everything else is plain text either way.
+pub fn format_number(n: &Number, settings: &Settings, color: bool) -> String {
     match parse_format_string(&settings.output_format) {
         // The format string is validated when it is set, so the error arm is
         // only a defensive fallback.
@@ -124,7 +127,7 @@ pub fn format_number(n: &Number, settings: &Settings) -> String {
             .iter()
             .map(|t| match t {
                 FormatToken::Literal(s) => s.clone(),
-                FormatToken::Placeholder(spec) => render_spec(n, spec, settings),
+                FormatToken::Placeholder(spec) => render_spec(n, spec, settings, color),
             })
             .collect(),
         Err(e) => format!("<format error: {e}>"),
@@ -303,7 +306,7 @@ struct Rendered {
     exact: bool,
 }
 
-fn render_spec(n: &Number, spec: &FormatSpec, settings: &Settings) -> String {
+fn render_spec(n: &Number, spec: &FormatSpec, settings: &Settings, color: bool) -> String {
     let r = n.rational();
     let rendered = match spec.kind {
         FormatKind::Decimal => render_decimal(r, spec, n.is_exact(), settings),
@@ -319,6 +322,11 @@ fn render_spec(n: &Number, spec: &FormatSpec, settings: &Settings) -> String {
         "="
     } else {
         "~"
+    };
+    let marker = if color {
+        crate::highlight::grey(marker)
+    } else {
+        marker.to_string()
     };
     format!("{marker} {padded}")
 }
@@ -672,7 +680,7 @@ mod tests {
             output_format: format.to_string(),
             ..Settings::default()
         };
-        format_number(n, &s)
+        format_number(n, &s, false)
     }
 
     fn ex(n: i64, d: i64) -> Number {
