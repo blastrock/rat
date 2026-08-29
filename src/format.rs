@@ -30,7 +30,14 @@
 //!   '~'    simplify the rounded result (decimal: trim trailing zeros;
 //!                                        fraction: reduce to lowest terms)
 //!   'e'    scientific notation (decimal only)
+//!   '@'    prefix an exactness marker: `= ` when the printed digits *are* the
+//!          value, `~ ` when they only approximate it. The marker sits outside
+//!          any `width`.
 //! ```
+//!
+//! The `@` marker describes the text, not just the [`Number`] tag: an
+//! approximation is always `~`, and so is an exact value the rendering had to
+//! round (`1/3` in base 10 — but `= 0.1` in base 3).
 //!
 //! Scientific notation in base 10 uses `d.ddde±n`; in other bases it uses
 //! `mantissa × base^exp` (base and exponent written in decimal), because `e`
@@ -77,6 +84,8 @@ struct FormatSpec {
     simplify: bool,
     /// Scientific notation (decimal only).
     scientific: bool,
+    /// Prefix an exactness marker (`= ` / `~ `).
+    annotate: bool,
     base: u32,
 }
 
@@ -93,6 +102,7 @@ impl FormatSpec {
             precision: None,
             simplify: false,
             scientific: false,
+            annotate: false,
             base: 10,
         }
     }
@@ -255,6 +265,7 @@ fn parse_flags(flags: &str, spec: &mut FormatSpec) -> Result<(), String> {
             'U' => spec.uppercase = true,
             '~' => spec.simplify = true,
             'e' => spec.scientific = true,
+            '@' => spec.annotate = true,
             '.' => {
                 let mut p = 0usize;
                 let mut saw = false;
@@ -285,13 +296,31 @@ fn align_of(c: char) -> Align {
 
 // --- rendering -------------------------------------------------------------
 
+/// A rendered value: the text, and whether that text *is* the value rather than
+/// a rounded stand-in for it. Only the `@` marker consults `exact`.
+struct Rendered {
+    text: String,
+    exact: bool,
+}
+
 fn render_spec(n: &Number, spec: &FormatSpec, settings: &Settings) -> String {
     let r = n.rational();
-    let body = match spec.kind {
+    let rendered = match spec.kind {
         FormatKind::Decimal => render_decimal(r, spec, n.is_exact(), settings),
         FormatKind::Fraction => render_fraction(r, spec),
     };
-    pad(body, spec)
+    let padded = pad(rendered.text, spec);
+    if !spec.annotate {
+        return padded;
+    }
+    // The marker describes the printed text: an exact value that had to be
+    // rounded to fit is no more exact than an approximation.
+    let marker = if n.is_exact() && rendered.exact {
+        "="
+    } else {
+        "~"
+    };
+    format!("{marker} {padded}")
 }
 
 fn pad(s: String, spec: &FormatSpec) -> String {
@@ -311,7 +340,7 @@ fn render_decimal(
     spec: &FormatSpec,
     is_exact: bool,
     settings: &Settings,
-) -> String {
+) -> Rendered {
     // An explicit `.N` is literal: exactly N digits, trimmed only with `~`.
     // Omitting precision gives the arbitrary-precision default: exact values
     // with a finite expansion are shown in full, everything else is capped at
@@ -344,11 +373,13 @@ fn render_decimal(
     }
 }
 
-fn render_fraction(r: &BigRational, spec: &FormatSpec) -> String {
+fn render_fraction(r: &BigRational, spec: &FormatSpec) -> Rendered {
     let (num, den) = match spec.precision {
         Some(p) => round_fraction_sig(r.numer(), r.denom(), p, spec.base),
         None => (r.numer().clone(), r.denom().clone()),
     };
+    // Significant-digit rounding can change the value; reducing never does.
+    let exact = BigRational::new(num.clone(), den.clone()) == *r;
     let (num, den) = if spec.simplify {
         // `BigRational::new` reduces and keeps the denominator positive.
         let q = BigRational::new(num, den);
@@ -358,7 +389,10 @@ fn render_fraction(r: &BigRational, spec: &FormatSpec) -> String {
     };
     let n = format_integer(&num, spec.base, spec.prefix, spec.uppercase, spec.sign);
     let d = format_integer(&den, spec.base, spec.prefix, spec.uppercase, false);
-    format!("{n}/{d}")
+    Rendered {
+        text: format!("{n}/{d}"),
+        exact,
+    }
 }
 
 /// Fractional-digit count for a `{decimal}` with no explicit precision.
@@ -457,14 +491,18 @@ fn format_classic(
     prefix: bool,
     uppercase: bool,
     sign: bool,
-) -> String {
+) -> Rendered {
     let negative = r.is_negative();
     let num = r.numer().magnitude().clone();
     let den = r.denom().magnitude().clone();
 
-    // rounded = round(value * base^places), as an integer.
+    // rounded = round(value * base^places), as an integer. The digits are the
+    // exact value exactly when that scaling divides evenly.
     let scale = pow_base(base, places);
-    let rounded = round_div(BigInt::from(num) * &scale, &BigInt::from(den));
+    let scaled = BigInt::from(num) * &scale;
+    let den = BigInt::from(den);
+    let exact = (&scaled % &den).is_zero();
+    let rounded = round_div(scaled, &den);
 
     let int_part = &rounded / &scale;
     let frac_part = &rounded % &scale;
@@ -490,7 +528,7 @@ fn format_classic(
             out.push_str(&frac);
         }
     }
-    out
+    Rendered { text: out, exact }
 }
 
 /// Render a rational in scientific notation. Base 10 uses `d.ddde±n`; other
@@ -503,9 +541,12 @@ fn format_scientific(
     prefix: bool,
     uppercase: bool,
     sign: bool,
-) -> String {
+) -> Rendered {
     if r.is_zero() {
-        return "0".to_string();
+        return Rendered {
+            text: "0".to_string(),
+            exact: true,
+        };
     }
     let negative = r.is_negative();
     let num = BigInt::from(r.numer().magnitude().clone());
@@ -514,12 +555,15 @@ fn format_scientific(
     let mut exp = base_exponent(&num, &den, base);
 
     // mantissa = round(value * base^(places - exp)); positive, ~places+1 digits.
+    // As in `format_classic`, an evenly dividing scaling means no rounding.
     let shift = places as i64 - exp;
-    let mut mantissa = if shift >= 0 {
-        round_div(&num * pow_base(base, shift as usize), &den)
+    let (scaled_num, scaled_den) = if shift >= 0 {
+        (&num * pow_base(base, shift as usize), den)
     } else {
-        round_div(num.clone(), &(&den * pow_base(base, (-shift) as usize)))
+        (num, &den * pow_base(base, (-shift) as usize))
     };
+    let exact = (&scaled_num % &scaled_den).is_zero();
+    let mut mantissa = round_div(scaled_num, &scaled_den);
 
     // Rounding may carry into an extra digit (9.99 -> 10.0); renormalise.
     let upper = pow_base(base, places + 1);
@@ -543,11 +587,12 @@ fn format_scientific(
     } else {
         format!("{s}{pre}{first}.{rest}")
     };
-    if base == 10 {
+    let text = if base == 10 {
         format!("{mantissa_str}e{exp}")
     } else {
         format!("{mantissa_str} × {base}^{exp}")
-    }
+    };
+    Rendered { text, exact }
 }
 
 /// `floor(log_base(num/den))` for positive `num`, `den` (num non-zero).
@@ -747,6 +792,63 @@ mod tests {
         assert_eq!(fmt(&Number::integer(1), "{{literal}}"), "{literal}");
     }
 
+    /// The marker a `@` placeholder prints, for cases whose digits are too long
+    /// to spell out.
+    fn marker(n: &Number, format: &str) -> String {
+        fmt(n, format).split(' ').next().unwrap().to_string()
+    }
+
+    #[test]
+    fn annotation_marks_the_printed_text() {
+        // Exact and shown in full.
+        assert_eq!(fmt(&ex(1, 8), "{decimal:@}"), "= 0.125");
+        assert_eq!(fmt(&Number::integer(255), "{decimal:@}"), "= 255");
+        // Exact but capped: the digits only approximate 1/3.
+        assert_eq!(fmt(&ex(1, 3), "{decimal:@}"), "~ 0.33333333333333333");
+        // An approximation is never exact, however short it prints.
+        assert_eq!(fmt(&ap(1, 2), "{decimal:@}"), "~ 0.5");
+    }
+
+    #[test]
+    fn annotation_follows_the_base() {
+        // 1/3 repeats in base 10 but terminates in base 3.
+        assert_eq!(marker(&ex(1, 3), "{decimal:@}"), "~");
+        assert_eq!(fmt(&ex(1, 3), "{decimal:@:3}"), "= 0.1");
+        // 0.1 is the other way round.
+        assert_eq!(fmt(&ex(1, 10), "{decimal:@}"), "= 0.1");
+        assert_eq!(marker(&ex(1, 10), "{decimal:@:2}"), "~");
+    }
+
+    #[test]
+    fn annotation_follows_the_rounding() {
+        assert_eq!(fmt(&ex(1, 4), "{decimal:.2@}"), "= 0.25");
+        assert_eq!(fmt(&ex(1, 3), "{decimal:.2@}"), "~ 0.33");
+        // Trailing zeros are trimmed, not rounded away.
+        assert_eq!(fmt(&ex(1, 2), "{decimal:.4@~}"), "= 0.5");
+        // Scientific notation reports the same way.
+        assert_eq!(fmt(&ex(12345, 10), "{decimal:e.4@}"), "= 1.2345e3");
+        assert_eq!(fmt(&ex(1, 3), "{decimal:e.4@}"), "~ 3.3333e-1");
+        assert_eq!(fmt(&Number::integer(0), "{decimal:e@}"), "= 0");
+    }
+
+    #[test]
+    fn annotation_on_fractions() {
+        // A fraction with no rounding always shows the value exactly...
+        assert_eq!(fmt(&ex(1, 3), "{fraction:@}"), "= 1/3");
+        // ...but it cannot make an approximation exact.
+        assert_eq!(fmt(&ap(1, 3), "{fraction:@}"), "~ 1/3");
+        // Significant-digit rounding is reported.
+        assert_eq!(fmt(&ex(22, 7), "{fraction:.3@}"), "= 22/7");
+        assert_eq!(fmt(&ex(3001, 3000), "{fraction:.3@}"), "~ 300/300");
+    }
+
+    #[test]
+    fn annotation_sits_outside_the_width() {
+        // The marker is a prefix, so padded values still line up on the digits.
+        assert_eq!(fmt(&Number::integer(7), "{decimal:4@}"), "=    7");
+        assert_eq!(fmt(&Number::integer(7), "{decimal:<4@}"), "= 7   ");
+    }
+
     #[test]
     fn parse_errors() {
         assert!(validate_format("{bogus}").is_err());
@@ -757,6 +859,9 @@ mod tests {
         assert!(validate_format("{decimal").is_err());
         assert!(validate_format("oops}").is_err());
         assert!(validate_format("{decimal:.12~}").is_ok());
+        assert!(validate_format("{decimal:@}").is_ok());
+        assert!(validate_format("{fraction:@}").is_ok());
+        assert!(validate_format("{decimal:>6.2@:16}").is_ok());
         assert!(validate_format("{decimal} | {fraction}").is_ok());
     }
 }
