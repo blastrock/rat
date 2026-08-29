@@ -139,6 +139,46 @@ impl Settings {
         }
     }
 
+    /// The documentation for a single setting, shown by `/set <key>` with no
+    /// value. Fails with the same message as [`Settings::set`] for an unknown
+    /// key.
+    pub fn key_help(&self, key: &str) -> Result<String, String> {
+        match key {
+            "input_base" => Ok(format!(
+                "input_base — base used to read bare numeric literals\n\
+                 \n\
+                 \x20 Current: {}\n\
+                 \x20 Values:  an integer from 2 to 36\n\
+                 {INPUT_BASE_HELP}",
+                self.input_base
+            )),
+            "output_format" => Ok(format!(
+                "output_format — template describing how a result is rendered\n\
+                 \n\
+                 \x20 Current: {}\n\
+                 \x20 Values:  a named format, or a literal template\n\
+                 {}\n\
+                 \x20 Named formats (each a shorthand for a template):\n\
+                 \n\
+                 {}\n\
+                 {}",
+                self.output_format,
+                OUTPUT_FORMAT_HELP_INTRO,
+                named_format_table(),
+                OUTPUT_FORMAT_HELP_SYNTAX,
+            )),
+            "precision" => Ok(format!(
+                "precision — working precision in bits for irrational computations\n\
+                 \n\
+                 \x20 Current: {}\n\
+                 \x20 Values:  an integer of at least 8\n\
+                 {PRECISION_HELP}",
+                self.precision
+            )),
+            other => Err(format!("unknown setting '{other}'")),
+        }
+    }
+
     /// A `key = value` listing of the current settings, one per line, with
     /// inline documentation showing accepted values.
     pub fn describe(&self) -> String {
@@ -153,6 +193,129 @@ impl Settings {
             named_format_list(),
         )
     }
+}
+
+/// The body of `/set input_base` help. The long help texts are raw strings
+/// kept outside `format!` so their many braces need no escaping.
+const INPUT_BASE_HELP: &str = r"
+  Bare literals are read in this base: with `input_base 16`, `10` is 16 and
+  `0.8` is 0.5. A literal still has to start with a digit, so `ff` is read as
+  a variable name while `0ff` is 255. Prefixed literals (0x, 0o, 0b) always
+  keep their own base, whatever this is set to.
+
+  Output is unaffected — use `output_format` to choose the base results are
+  printed in.
+
+  Example:  /set input_base 16";
+
+/// The body of `/set precision` help.
+const PRECISION_HELP: &str = r"
+  Exact arithmetic (+ - * / //, integer powers) is never affected: it is
+  always computed exactly, however large the numbers get. This is the
+  precision at which irrational results (sqrt, ln, sin, pi, …) are computed.
+
+  It also bounds *display*: a value with no terminating expansion — a
+  repeating fraction like 1/3, or an approximation like pi — is shown to
+  about floor(precision / log2(base)) digits, minus a two-digit guard, so
+  raising the precision shows more digits of both. That guard is a
+  heuristic, not exact rounding: the last digit shown for an approximation
+  can still be off by one.
+
+  Example:  /set precision 256";
+
+/// The paragraph of `/set output_format` help preceding the named formats.
+const OUTPUT_FORMAT_HELP_INTRO: &str = r"
+  A template is literal text plus {...} placeholders (write {{ and }} for
+  literal braces). Every placeholder renders the *same* result, so repeating
+  one is how multi-base or side-by-side output is expressed:
+
+    > /set output_format {decimal} = {decimal:#:16}
+    > 255
+    255 = 0xff
+";
+
+/// The placeholder-syntax reference of `/set output_format` help.
+const OUTPUT_FORMAT_HELP_SYNTAX: &str = r"
+  Anything that is not one of those names is taken as a literal template.
+
+  Placeholder syntax:
+
+    {kind[:flags[:base]]}
+      kind   decimal | fraction
+      base   2–36, written in decimal (default 10)
+      flags  [fill align] [width] flag*
+
+    fill   any character, recognised only when followed by an align char
+    align  '<' left, '>' right
+    width  minimum total width of the placeholder
+    +      force a leading sign on non-negative values
+    #      base prefix (0x / 0o / 0b); the prefix itself stays lowercase
+    U      uppercase the alphabetic digits (bases > 10)
+    .N     precision — decimal: fractional digits; fraction: significant
+           digits. An explicit .N on a decimal means exactly N digits,
+           unless '~' is also given
+    ~      simplify the rounded result (decimal: trim trailing zeros;
+           fraction: reduce to lowest terms)
+    e      scientific notation (decimal only)
+
+  Omitting .N gives arbitrary precision: an exact value with a finite
+  expansion is shown in full (10 ** -30 prints all thirty places), while one
+  that never terminates (1/3, pi) is trimmed and capped at the digits the
+  working `precision` justifies.
+
+  Scientific notation is d.ddde±n in base 10; in other bases it is
+  mantissa × base^exp, because 'e' is a valid digit in bases ≥ 15.
+
+  Examples, showing 1/3 and then 255:
+
+    {decimal}         0.33333333333333333    255
+    {decimal:.6}      0.333333               255.000000
+    {decimal:.6~}     0.333333               255
+    {decimal:e}       3.33333333333333333e-1 2.55e2
+    {fraction}        1/3                    255/1
+    {decimal:#:16}    0x0.55555555555555     0xff
+    {decimal:#U:16}   0x0.55555555555555     0xFF
+    {decimal:>10}     (right-aligned in a 10-column field)";
+
+/// The named formats as an indented `name  template` table, for `/set` help.
+fn named_format_table() -> String {
+    NAMED_FORMATS
+        .iter()
+        .map(|(name, template)| format!("    {name:<14}{template}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// One-line summaries of every `/set`-able key, listed by a bare `/set`.
+pub const SETTING_SUMMARIES: &[(&str, &str)] = &[
+    (
+        "input_base",
+        "base used to read bare numeric literals (2–36)",
+    ),
+    (
+        "output_format",
+        "template describing how a result is rendered",
+    ),
+    (
+        "precision",
+        "working precision in bits for irrational results (≥ 8)",
+    ),
+];
+
+/// The `/set` usage text plus the list of settings, shown for a bare `/set`.
+pub fn set_usage() -> String {
+    let keys = SETTING_SUMMARIES
+        .iter()
+        .map(|(key, summary)| format!("\x20 {key:<14}{summary}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!(
+        "usage: /set <key> <value>   change a setting for this session\n\
+         \x20      /set <key>           document that setting\n\
+         \n\
+         Settings:\n\
+         {keys}"
+    )
 }
 
 fn parse_base(value: &str) -> Result<u32, String> {
@@ -291,6 +454,34 @@ mod tests {
         let mut s = Settings::default();
         s.set("output_format", "decimal").unwrap();
         assert_eq!(s.output_format, "decimal");
+    }
+
+    #[test]
+    fn key_help_documents_each_setting() {
+        let mut s = Settings::default();
+        s.set("precision", "256").unwrap();
+        let help = s.key_help("precision").unwrap();
+        assert!(help.starts_with("precision — "), "help was: {help}");
+        assert!(help.contains("Current: 256"), "help was: {help}");
+
+        // Every listed setting must be documented, and vice versa.
+        for (key, _) in SETTING_SUMMARIES {
+            assert!(s.key_help(key).is_ok(), "'{key}' has no help");
+            assert!(set_usage().contains(key), "'{key}' is missing from /set");
+        }
+        assert_eq!(
+            s.key_help("bogus"),
+            Err("unknown setting 'bogus'".to_string())
+        );
+    }
+
+    #[test]
+    fn output_format_help_lists_every_named_format() {
+        let help = Settings::default().key_help("output_format").unwrap();
+        for (name, template) in NAMED_FORMATS {
+            assert!(help.contains(name), "'{name}' is missing from the help");
+            assert!(help.contains(template), "'{template}' is missing");
+        }
     }
 
     #[test]

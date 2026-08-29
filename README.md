@@ -226,6 +226,7 @@ $ rat --output-format "{decimal}  {decimal:#:16}" "255"
 | Command | Action |
 |---|---|
 | `/set <key> <value>` | change a setting for this session |
+| `/set [<key>]` | list the settings, or print full documentation for one |
 | `/config` | show the current settings and config-file path |
 | `/vars` | list defined variables |
 | `/help` | show help |
@@ -241,6 +242,10 @@ output_format = {decimal:.4}
 > 1 / 3
 0.3333
 ```
+
+`/set` with no value documents instead of assigning, so `/set output_format`
+prints the full template reference (placeholders, flags, named formats and
+examples) without changing anything.
 
 ## How precision works
 

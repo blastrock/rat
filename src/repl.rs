@@ -130,15 +130,29 @@ fn handle_meta(session: &mut Session, command: &str, color: bool) -> LineResult 
 /// Implement `/set <key> <value>`. `args` is the raw text after `/set`, so the
 /// value keeps its exact spacing; surrounding double quotes (if any) are
 /// stripped, letting a value carry intentional leading/trailing spaces.
+///
+/// With no value, `/set` documents rather than assigns: a bare `/set` lists the
+/// settings, and `/set <key>` prints that setting's documentation.
 fn set_command(session: &mut Session, args: &str, color: bool) -> LineResult {
-    let Some((key, value)) = args.split_once(char::is_whitespace) else {
-        report_message("usage: /set <key> <value>", color);
-        return LineResult::Failed;
+    let (key, value) = match args.split_once(char::is_whitespace) {
+        Some((key, value)) => (key, strip_quotes(value.trim_start())),
+        None => (args, ""),
     };
-    let value = strip_quotes(value.trim_start());
+    if key.is_empty() {
+        println!("{}", crate::config::set_usage());
+        return LineResult::Continue;
+    }
     if value.is_empty() {
-        report_message("usage: /set <key> <value>", color);
-        return LineResult::Failed;
+        return match session.settings.key_help(key) {
+            Ok(help) => {
+                println!("{help}");
+                LineResult::Continue
+            }
+            Err(msg) => {
+                report_message(&msg, color);
+                LineResult::Failed
+            }
+        };
     }
     match session.settings.set(key, value) {
         // The echoed value is the one actually stored, so a named
@@ -180,6 +194,7 @@ fn print_help() {
          \n\
          Commands:\n\
          \x20 /set <key> <value>   change a setting (input_base, precision, output_format)\n\
+         \x20 /set [<key>]         list the settings, or document one of them\n\
          \x20 /config              show the current settings\n\
          \x20 /vars                list defined variables\n\
          \x20 /help                show this help\n\
@@ -564,6 +579,27 @@ mod tests {
         // Replacing the line with an unrelated incomplete one (not an append of
         // the previous text) drops the preview.
         assert_eq!(h.preview_text("9 *", 3), None);
+    }
+
+    #[test]
+    fn set_without_a_value_documents_instead_of_assigning() {
+        let mut s = session();
+        // A bare `/set` lists the settings; `/set <key>` documents one.
+        assert_eq!(
+            handle_line(&mut s, "/set", false, false),
+            LineResult::Continue
+        );
+        assert_eq!(
+            handle_line(&mut s, "/set output_format", false, false),
+            LineResult::Continue
+        );
+        // Neither form changes anything.
+        assert_eq!(s.settings, Settings::default());
+        // An unknown key is still an error.
+        assert_eq!(
+            handle_line(&mut s, "/set nope", false, false),
+            LineResult::Failed
+        );
     }
 
     #[test]
