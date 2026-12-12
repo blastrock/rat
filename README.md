@@ -30,6 +30,40 @@ controlled by a single `output_format` template.
   once, decimals vs. fractions, classic vs. scientific notation, precision,
   alignment, and zero trimming.
 
+## Comparison with other calculators
+
+A summary of `cargo run --release --example comparison`, which runs the same
+expressions through each tool and prints what it outputs. Every tool was asked
+for 256 bits (77 digits) of precision where it has a setting for it.
+
+|                                           | rat | qalc | calc | fend | bc -l | python3 |
+|-------------------------------------------|-----|------|------|------|-------|---------|
+| Exact decimals (`0.1 + 0.2`, `1/3 * 3`)   | ✅  | ✅   | ✅   | ✅   | ❌ ¹  | ❌ ²    |
+| Precision setting                         | ✅  | ✅   | ✅   | ❌   | ✅    | ❌      |
+| Correct digits of π shown                 | 76  | 77   | 78   | 11   | 78    | 16      |
+| Tiny values (`10^-100`)                   | ✅  | ✅   | ❌ ³ | ✅   | ❌ ³  | ✅      |
+| Fraction output                           | ✅  | ✅   | ✅   | ✅   | ❌    | ✅ ⁴    |
+| Fractions in other bases (`1/3` → base 3) | ✅  | ✅   | ❌ ⁵ | ✅   | ❌ ⁶  | ❌      |
+| Several bases in one output               | ✅  | ✅   | ❌   | ❌   | ❌    | ✅ ⁷    |
+| Symbolic calculus (`diff`, `integrate`) ⁸ | ❌  | ✅   | ❌   | ❌   | ❌    | ❌ ⁹    |
+
+1. `bc` truncates `1/3` to `scale` digits first, so `1/3 * 3` is `0.999…`.
+2. Exact for integers, but any literal with a `.` is an IEEE double:
+   `0.1 + 0.2` is `0.30000000000000004`.
+3. The digits beyond the display width are dropped: `calc` prints
+   `~0.000…000`, `bc` prints `0`.
+4. Through the `fractions` module, not plain arithmetic.
+5. Base 3 is unsupported; base 2 prints `0.1` as `1/0b1010`.
+6. Converts its decimal approximation digit by digit: `1/3` in base 3 is
+   `.0222…2` rather than `.1`.
+7. With f-strings, and for integers only.
+8. Checked by hand: this row does not come from the comparison example.
+9. Only with SymPy, a separate library.
+
+Versions tested: qalc 5.13.1, calc 2.15.1.0, fend 1.5.9, bc 1.07.1,
+Python 3.14.9. The example's full output also shows the actual values each tool
+printed.
+
 ## Install
 
 Requires a Rust toolchain. From the repository root:
